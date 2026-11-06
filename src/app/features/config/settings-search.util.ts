@@ -29,6 +29,34 @@ export interface SettingsSearchTab {
  */
 const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
   {
+    labelKey: T.DM.ACTIVITY.TITLE,
+    tabLabelKey: T.PS.TABS.TIME_TRACKING,
+    tabIndex: 2,
+    scrollSelector: '.activity-section',
+    sectionKey: 'activity',
+  },
+  {
+    labelKey: T.DM.ACTIVITY.ENABLE,
+    tabLabelKey: T.PS.TABS.TIME_TRACKING,
+    tabIndex: 2,
+    scrollSelector: '.activity-section',
+    sectionKey: 'activity',
+  },
+  {
+    labelKey: T.DM.AI.TITLE,
+    tabLabelKey: T.PS.TABS.GENERAL,
+    tabIndex: 0,
+    scrollSelector: '.ai-section',
+    sectionKey: 'ai',
+  },
+  {
+    labelKey: T.DM.AI.ENABLE,
+    tabLabelKey: T.PS.TABS.GENERAL,
+    tabIndex: 0,
+    scrollSelector: '.ai-section',
+    sectionKey: 'ai',
+  },
+  {
     labelKey: T.DM.NAV,
     tabLabelKey: T.PS.TABS.GENERAL,
     tabIndex: 0,

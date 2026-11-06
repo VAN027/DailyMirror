@@ -1,166 +1,242 @@
-<a routerLink="/tag/TODAY/history">{{ T.DM.HISTORY | translate }}</a>
 <div class="page-wrapper">
-  <h1 class="done-headline">
-    <!-- `isDisableCelebration` gates the confetti only (see ngAfterViewInit). The
-    headline is static text, not an attention-grabbing loop, so it stays for
-    today's summary regardless of that opt-out. -->
-    @if (isForToday) {
-      <span [innerHTML]="T.PDS.CELEBRATE | translate"></span>
-    } @else {
-      <span>{{ T.PDS.SUMMARY_FOR | translate: { dayStr: dayStr } }}</span>
-    }
-  </h1>
-  <div
-    class="daily-summary-summary"
-    [class.is-loading-archive]="!isArchiveLoaded()"
-  >
-    <div class="summary-point">
-      <mat-icon>schedule</mat-icon>
-      <div class="summary-text">
-        {{ T.PDS.START_END | translate }}
-        <div class="summary-val">
-          <inline-input
-            (changed)="updateWorkStart($event)"
-            [type]="'time'"
-            [value]="started$ | async | momentFormat: 'HH:mm'"
-          >
-          </inline-input>
-          –
-          <inline-input
-            (changed)="updateWorkEnd($event)"
-            [type]="'time'"
-            [value]="end$ | async | momentFormat: 'HH:mm'"
-          >
-          </inline-input>
-        </div>
-      </div>
-    </div>
-    <div class="summary-point">
-      <mat-icon>check</mat-icon>
-      <div class="summary-text">
-        {{ T.PDS.TASKS_COMPLETED | translate }}
-        <div class="summary-val">
-          <span [innerHtml]="nrOfDoneTasks$ | async"></span> /
-          <span [innerHtml]="totalNrOfTasks$ | async"></span>
-        </div>
-      </div>
-    </div>
-    <div
-      [title]="T.PDS.TIME_SPENT_ESTIMATE_TITLE | translate"
-      class="summary-point"
-    >
-      <mat-icon>timer</mat-icon>
-      <div class="summary-text">
-        {{ T.PDS.TIME_SPENT_AND_ESTIMATE_LABEL | translate }}
-        <div class="summary-val">
-          <span [innerHtml]="timeWorked$ | async | msToClockString"></span> /
-          <span [innerHtml]="estimatedOnTasksWorkedOn$ | async | msToClockString"></span>
-        </div>
-      </div>
-    </div>
-
-    @if (isBreakTrackingSupport$ | async) {
-      <div class="summary-point">
-        <mat-icon>free_breakfast</mat-icon>
-        <div class="summary-text">
-          {{ T.PDS.BREAK_LABEL | translate }}
-          <div class="summary-val">
-            <inline-input
-              (changed)="updateBreakNr($event)"
-              [type]="'text'"
-              [value]="breakNr$ | async"
-            >
-            </inline-input>
-            /
-            <inline-input
-              (changed)="updateBreakTime($event)"
-              [type]="'duration'"
-              [displayValue]="breakTime$ | async | msToClockString"
-              [value]="breakTime$ | async"
-            >
-            </inline-input>
-          </div>
-        </div>
-      </div>
-    }
-
-    @let focusSessionCount = focusSessionCount$ | async;
-    @if (focusSessionCount) {
-      <div class="summary-point">
-        <mat-icon>center_focus_strong</mat-icon>
-        <div class="summary-text">
-          {{ T.PDS.FOCUS_SUMMARY | translate }}
-          <div class="summary-val">
-            {{ focusSessionCount }} /
-            {{ focusSessionDuration$ | async | msToClockString }}
-          </div>
-        </div>
-      </div>
-    }
-  </div>
-
-  @if (simpleCounterSummaryItems()?.length) {
-    <div class="simple-counter-summary">
-      @for (simpleCounter of simpleCounterSummaryItems(); track simpleCounter.id) {
-        <simple-counter-summary-item
-          [dayStr]="dayStr"
-          [simpleCounter]="simpleCounter"
-        ></simple-counter-summary-item>
-      }
-    </div>
-  }
-
-  <div class="day-end-note">
-    @if (typeof dailySummaryNoteTxt() === 'string') {
-      <inline-markdown
-        [@expand]
-        [isShowControls]="true"
-        [isShowChecklistToggle]="true"
-        (changed)="updateDailySummaryTxt($event)"
-        [model]="dailySummaryNoteTxt()"
-        [placeholderTxt]="T.PDS.END_OF_DAYS_RITUALS_PLACEHOLDER | translate"
-      >
-        <button
-          [matTooltip]="'删除每日总结备注'"
-          (click)="updateDailySummaryTxt(undefined)"
-          mat-icon-button
-        >
-          <mat-icon>visibility_off</mat-icon>
-        </button>
-      </inline-markdown>
-    } @else {
+  <div class="review-toolbar g-compact-toolbar">
+    <div class="g-date-nav review-date">
       <button
-        mat-icon-button
-        style="opacity: 0.4"
-        (click)="updateDailySummaryTxt('', true)"
-        [matTooltip]="
-          T.LOCAL_UI.CLICK_TO_ADD_A_CUSTOM_TEXT_BLOCK_TO_DESCRIBE_YOUR_DAY_END_ROUTINE
-            | translate
-        "
+        mat-button
+        type="button"
+        [attr.aria-label]="T.DM.ACTIVITY.PREVIOUS_DAY | translate"
+        (click)="moveDay(-1)"
       >
-        <mat-icon>note_alt</mat-icon>
+        <mat-icon>chevron_left</mat-icon>
       </button>
+      <label class="g-date-nav-field">
+        <span aria-hidden="true">{{ reviewDateLabel }}</span>
+        <input
+          #dateInput
+          type="date"
+          [attr.aria-label]="T.DM.ACTIVITY.SELECT_DAY | translate"
+          min="1970-01-01"
+          [max]="today()"
+          [ngModel]="dayStr"
+          (ngModelChange)="selectDay($event)"
+          (click)="dateInput.showPicker()"
+        />
+      </label>
+      <button
+        mat-button
+        type="button"
+        [disabled]="dayStr >= today()"
+        [attr.aria-label]="T.DM.ACTIVITY.NEXT_DAY | translate"
+        (click)="moveDay(1)"
+      >
+        <mat-icon>chevron_right</mat-icon>
+      </button>
+    </div>
+    @if (selectedTabIndex === 0) {
+      <mat-button-toggle-group
+        [hideSingleSelectionIndicator]="true"
+        [value]="activityDays"
+        (change)="setActivityDays($event.value)"
+        [attr.aria-label]="T.DM.ACTIVITY.RANGE | translate"
+      >
+        <mat-button-toggle [value]="1">{{
+          T.DM.ACTIVITY.DAY | translate
+        }}</mat-button-toggle
+        ><mat-button-toggle [value]="7">{{
+          T.DM.ACTIVITY.WEEK | translate
+        }}</mat-button-toggle
+        ><mat-button-toggle [value]="30">{{
+          T.DM.ACTIVITY.MONTH | translate
+        }}</mat-button-toggle>
+      </mat-button-toggle-group>
     }
-    <!--      <inline-markdown-->
-    <!--        (blur)="isFocusNotes=false"-->
-    <!--        (blurred)="isFocusNotes=false"-->
-    <!--        (changed)="changeTaskNotes($event); isFocusNotes=false"-->
-    <!--        (keyboardUnToggle)="focusItem(noteWrapperElRef)"-->
-    <!--        [isFocus]="isFocusNotes"-->
-    <!--        [isShowControls]="true"-->
-    <!--        [isShowChecklistToggle]="true"-->
-    <!--        [isDefaultText]="!task.notes"-->
-    <!--        [model]="task.notes|| defaultTaskNotes"-->
-    <!--      ></inline-markdown>-->
+    <span class="review-toolbar-space"></span>
+    <a
+      mat-button
+      routerLink="history"
+      [relativeTo]="reviewRoute"
+      >{{ T.DM.HISTORY | translate }}</a
+    >
+    <a
+      mat-button
+      routerLink="/config"
+      [queryParams]="{ tab: 2, section: 'activity' }"
+      >{{ T.DM.ACTIVITY.SETTINGS | translate }}</a
+    >
   </div>
-
   <mat-tab-group
+    mat-align-tabs="start"
+    [mat-stretch-tabs]="false"
     (selectedIndexChange)="onTabIndexChange($event)"
     [selectedIndex]="selectedTabIndex"
     class="tabs"
     dynamicHeight
   >
+    <mat-tab [label]="T.DM.ACTIVITY.OVERVIEW | translate"
+      ><ng-template matTabContent
+        ><section class="activity-overview-wrapper">
+          <dm-activity-timeline
+            [day]="dayStr"
+            [days]="activityDays"
+            [taskTime]="(timeWorked$ | async) || 0"
+          /></section></ng-template
+    ></mat-tab>
     <mat-tab [label]="'1. ' + (T.PDS.REVIEW_TASKS | translate)">
+      <h1 class="done-headline">
+        <!-- `isDisableCelebration` gates the confetti only (see ngAfterViewInit). The
+    headline is static text, not an attention-grabbing loop, so it stays for
+    today's summary regardless of that opt-out. -->
+        @if (isForToday) {
+          <span [innerHTML]="T.PDS.CELEBRATE | translate"></span>
+        } @else {
+          <span>{{ T.PDS.SUMMARY_FOR | translate: { dayStr: dayStr } }}</span>
+        }
+      </h1>
+      <div
+        class="daily-summary-summary"
+        [class.is-loading-archive]="!isArchiveLoaded()"
+      >
+        <div class="summary-point">
+          <mat-icon>schedule</mat-icon>
+          <div class="summary-text">
+            {{ T.PDS.START_END | translate }}
+            <div class="summary-val">
+              <inline-input
+                (changed)="updateWorkStart($event)"
+                [type]="'time'"
+                [value]="started$ | async | momentFormat: 'HH:mm'"
+              >
+              </inline-input>
+              –
+              <inline-input
+                (changed)="updateWorkEnd($event)"
+                [type]="'time'"
+                [value]="end$ | async | momentFormat: 'HH:mm'"
+              >
+              </inline-input>
+            </div>
+          </div>
+        </div>
+        <div class="summary-point">
+          <mat-icon>check</mat-icon>
+          <div class="summary-text">
+            {{ T.PDS.TASKS_COMPLETED | translate }}
+            <div class="summary-val">
+              <span [innerHtml]="nrOfDoneTasks$ | async"></span> /
+              <span [innerHtml]="totalNrOfTasks$ | async"></span>
+            </div>
+          </div>
+        </div>
+        <div
+          [title]="T.PDS.TIME_SPENT_ESTIMATE_TITLE | translate"
+          class="summary-point"
+        >
+          <mat-icon>timer</mat-icon>
+          <div class="summary-text">
+            {{ T.PDS.TIME_SPENT_AND_ESTIMATE_LABEL | translate }}
+            <div class="summary-val">
+              <span [innerHtml]="timeWorked$ | async | msToClockString"></span> /
+              <span
+                [innerHtml]="estimatedOnTasksWorkedOn$ | async | msToClockString"
+              ></span>
+            </div>
+          </div>
+        </div>
+
+        @if (isBreakTrackingSupport$ | async) {
+          <div class="summary-point">
+            <mat-icon>free_breakfast</mat-icon>
+            <div class="summary-text">
+              {{ T.PDS.BREAK_LABEL | translate }}
+              <div class="summary-val">
+                <inline-input
+                  (changed)="updateBreakNr($event)"
+                  [type]="'text'"
+                  [value]="breakNr$ | async"
+                >
+                </inline-input>
+                /
+                <inline-input
+                  (changed)="updateBreakTime($event)"
+                  [type]="'duration'"
+                  [displayValue]="breakTime$ | async | msToClockString"
+                  [value]="breakTime$ | async"
+                >
+                </inline-input>
+              </div>
+            </div>
+          </div>
+        }
+
+        @let focusSessionCount = focusSessionCount$ | async;
+        @if (focusSessionCount) {
+          <div class="summary-point">
+            <mat-icon>center_focus_strong</mat-icon>
+            <div class="summary-text">
+              {{ T.PDS.FOCUS_SUMMARY | translate }}
+              <div class="summary-val">
+                {{ focusSessionCount }} /
+                {{ focusSessionDuration$ | async | msToClockString }}
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+
+      @if (simpleCounterSummaryItems()?.length) {
+        <div class="simple-counter-summary">
+          @for (simpleCounter of simpleCounterSummaryItems(); track simpleCounter.id) {
+            <simple-counter-summary-item
+              [dayStr]="dayStr"
+              [simpleCounter]="simpleCounter"
+            ></simple-counter-summary-item>
+          }
+        </div>
+      }
+      <div class="day-end-note">
+        @if (typeof dailySummaryNoteTxt() === 'string') {
+          <inline-markdown
+            [@expand]
+            [isShowControls]="true"
+            [isShowChecklistToggle]="true"
+            (changed)="updateDailySummaryTxt($event)"
+            [model]="dailySummaryNoteTxt()"
+            [placeholderTxt]="T.PDS.END_OF_DAYS_RITUALS_PLACEHOLDER | translate"
+          >
+            <button
+              [matTooltip]="'删除每日总结备注'"
+              (click)="updateDailySummaryTxt(undefined)"
+              mat-icon-button
+            >
+              <mat-icon>visibility_off</mat-icon>
+            </button>
+          </inline-markdown>
+        } @else {
+          <button
+            mat-icon-button
+            style="opacity: 0.4"
+            (click)="updateDailySummaryTxt('', true)"
+            [matTooltip]="
+              T.LOCAL_UI.CLICK_TO_ADD_A_CUSTOM_TEXT_BLOCK_TO_DESCRIBE_YOUR_DAY_END_ROUTINE
+                | translate
+            "
+          >
+            <mat-icon>note_alt</mat-icon>
+          </button>
+        }
+        <!--      <inline-markdown-->
+        <!--        (blur)="isFocusNotes=false"-->
+        <!--        (blurred)="isFocusNotes=false"-->
+        <!--        (changed)="changeTaskNotes($event); isFocusNotes=false"-->
+        <!--        (keyboardUnToggle)="focusItem(noteWrapperElRef)"-->
+        <!--        [isFocus]="isFocusNotes"-->
+        <!--        [isShowControls]="true"-->
+        <!--        [isShowChecklistToggle]="true"-->
+        <!--        [isDefaultText]="!task.notes"-->
+        <!--        [model]="task.notes|| defaultTaskNotes"-->
+        <!--      ></inline-markdown>-->
+      </div>
+
       <section class="tab-inner">
         @if (tasksWorkedOnOrDoneOrRepeatableFlat$ | async; as tasks) {
           @if (tasks?.length) {

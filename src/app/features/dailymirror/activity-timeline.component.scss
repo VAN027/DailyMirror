@@ -1,0 +1,123 @@
+@use '../../../styles/_globals.scss' as *;
+:host {
+  display: block;
+}
+.activity-overview {
+  text-align: start;
+}
+.activity-card,
+.activity-entry {
+  background: var(--card-bg);
+  border: 1px solid var(--extra-border-color);
+  border-radius: var(--card-border-radius);
+  padding: var(--s2);
+}
+.activity-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2);
+}
+.activity-metrics strong {
+  font-size: var(--font-size-3xl);
+}
+.activity-metrics p,
+.activity-period {
+  color: var(--text-color-muted);
+}
+.activity-caption,
+.activity-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s);
+}
+.activity-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+.activity-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: var(--s);
+  align-items: center;
+  margin: var(--s2) 0;
+  overflow-wrap: anywhere;
+}
+.activity-bar {
+  height: var(--s2);
+}
+.activity-bar span {
+  display: block;
+  height: 100%;
+  border-radius: var(--input-border-radius);
+}
+.activity-track {
+  position: relative;
+  height: var(--s4);
+  background: var(--extra-border-color);
+  margin-top: var(--s2);
+  border-radius: var(--input-border-radius);
+}
+.activity-segment {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.activity-segment.selected,
+.activity-segment:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.activity-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--s);
+}
+.activity-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+.activity-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-half);
+}
+.activity-legend i {
+  display: inline-block;
+  width: var(--s2);
+  height: var(--s);
+  border-radius: var(--input-border-radius);
+}
+.activity-gap {
+  background: var(--extra-border-color);
+}
+.activity-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.activity-editor {
+  display: grid;
+  gap: var(--s);
+}
+.activity-selection-actions {
+  display: flex;
+  justify-content: space-between;
+}
+@include mq(sm, max) {
+  .activity-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@include mq(xs, max) {
+  .activity-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

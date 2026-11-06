@@ -1,3 +1,5 @@
+import { LOCAL_REST_API_FEATURE_ROUTES } from './app/core/electron/local-rest-api-feature-routes';
+import { LocalRestApiAssistantCaptureRoutesService } from './app/features/tasks/assistant-capture/local-rest-api-assistant-capture-routes.service';
 import {
   APP_INITIALIZER,
   provideAppInitializer,
@@ -137,6 +139,11 @@ registerDefaultLocale();
 
 bootstrapApplication(AppComponent, {
   providers: [
+    {
+      provide: LOCAL_REST_API_FEATURE_ROUTES,
+      useExisting: LocalRestApiAssistantCaptureRoutesService,
+      multi: true,
+    },
     // Await the browser's own regional locale (en-AU, en-CA, … — navigator-only
     // variants backing "System default") before first render, for the same
     // pure-pipe reason as above. Never rejects and self-limits to a short

@@ -10,6 +10,7 @@ export interface LocalRestApiRequestPayload {
   path: string;
   query: Record<string, string | string[]>;
   body?: unknown;
+  source?: 'mcp';
 }
 
 export interface LocalRestApiSuccessBody {

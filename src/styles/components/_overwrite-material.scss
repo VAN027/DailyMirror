@@ -1,4 +1,67 @@
 @use '../mixins/_media-queries';
+@use '@angular/material' as mat;
+
+// Compact navigation controls retain Material behavior and theme-aware states.
+.g-compact-toolbar {
+  @include mat.button-toggle-overrides(
+    (
+      height: var(--bar-height-small),
+      shape: var(--radius-xs),
+      selected-state-background-color: color-mix(
+          in srgb,
+          var(--c-primary) 12%,
+          var(--card-bg)
+        ),
+      selected-state-text-color: var(--c-primary),
+      divider-color: var(--divider-color),
+    )
+  );
+}
+
+.g-date-nav {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--bar-height-small);
+  border: 1px solid var(--divider-color);
+  border-radius: var(--radius-xs);
+  background: var(--card-bg);
+
+  > button {
+    width: var(--bar-height-small);
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border-radius: 0;
+
+    mat-icon {
+      margin: 0;
+    }
+  }
+}
+
+.g-date-nav-field {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 14em;
+  font-size: var(--font-size-md);
+  border-inline: 1px solid var(--divider-color);
+  white-space: nowrap;
+
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  &:focus-within {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+}
 
 :root {
   //--mat-fab-small-container-elevation-shadow: var(--whiteframe-shadow-4dp);

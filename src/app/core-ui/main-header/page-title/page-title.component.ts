@@ -407,7 +407,7 @@ export class PageTitleComponent {
   private static readonly _ROUTE_TITLE_KEYS: ReadonlyArray<readonly [RegExp, string]> = [
     [/quadrants$/, T.DM.QUADRANTS],
     [/calendar$/, T.DM.CALENDAR],
-    [/daily-summary$/, T.DM.REVIEW],
+    [/daily-summary(?:\/[^/]+)?$/, T.DM.REVIEW],
     [/schedule$/, T.MH.SCHEDULE],
     [/planner$/, T.MH.PLANNER],
     [/boards$/, T.MH.BOARDS],

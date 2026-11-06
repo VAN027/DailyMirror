@@ -10,7 +10,40 @@ module.exports = {
   appId: 'com.dailymirror.desktop',
   productName: 'DailyMirror',
   directories: { ...base.directories, output: '../releases/windows' },
-  files: [...base.files, 'LICENSE'],
+  files: [
+    ...base.files,
+    'LICENSE',
+    '!electron/**/__pycache__/**',
+    '!electron/**/*.test.cjs',
+    '!electron/activity-native-smoke.cjs',
+  ],
+  beforePack: async (context) => {
+    await require('./tools/beforePack.js')(context);
+    if (context.electronPlatformName === 'win32') {
+      const env = { ...process.env };
+      delete env.PSModulePath;
+      require('node:child_process').execFileSync(
+        path.join(
+          process.env.SystemRoot || 'C:\\Windows',
+          'System32/WindowsPowerShell/v1.0/powershell.exe',
+        ),
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          path.join(__dirname, 'tools/build-activitywatch.ps1'),
+        ],
+        { stdio: 'inherit', windowsHide: true, env },
+      );
+    }
+  },
+  extraResources: [
+    ...(base.extraResources || []),
+    { from: 'electron/voice', to: 'voice', filter: ['*.py'] },
+    { from: 'build/activitywatch-runtime', to: 'activitywatch', filter: ['**/*'] },
+    { from: 'electron/activitywatch/supervisor.ps1', to: 'activitywatch-supervisor.ps1' },
+  ],
   extraMetadata: {
     name: 'dailymirror',
     productName: 'DailyMirror',

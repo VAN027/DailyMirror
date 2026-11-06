@@ -1,3 +1,17 @@
+import { ActivityRecordingApi } from './shared-with-frontend/activity-recording.model';
+import {
+  AiSettingsState,
+  AiSettingsUpdate,
+  AiTestResult,
+  AiVoiceRequest,
+  AiVoiceResult,
+} from './shared-with-frontend/ai-settings.model';
+import {
+  AssistantAccessCredentialResult,
+  AssistantAccessScope,
+  AssistantAccessState,
+} from './shared-with-frontend/assistant-access.model';
+import { VoiceResult } from './shared-with-frontend/voice.model';
 // This file is pulled into the frontend TS program (via src/app/core/window-ea.d.ts).
 // That program sets `types: []`, so it has no ambient Node globals of its own and
 // relied on the now-removed `import { IpcRendererEvent } from 'electron'` here to
@@ -26,6 +40,7 @@ import { ElectronDistChannel } from './shared-with-frontend/get-dist-channel';
 import { JiraElectronApi } from './shared-with-frontend/jira-request.model';
 
 export interface ElectronAPI {
+  activityRecording: ActivityRecordingApi;
   on(channel: string, listener: (...args: unknown[]) => void): void;
 
   // SYNC
@@ -283,6 +298,16 @@ export interface ElectronAPI {
   onLocalRestApiRequest(listener: (payload: LocalRestApiRequestPayload) => void): void;
   sendLocalRestApiResponse(payload: LocalRestApiResponsePayload): void;
   getLocalRestApiToken(): Promise<string>;
+  getAiSettings(): Promise<AiSettingsState>;
+  saveAiSettings(settings: AiSettingsUpdate): Promise<AiSettingsState>;
+  testAiConnection(): Promise<AiTestResult>;
+  organizeVoice(request: AiVoiceRequest): Promise<AiVoiceResult>;
+  cancelVoiceOrganization(id: string): Promise<void>;
+  getAssistantAccessState(): Promise<AssistantAccessState>;
+  setAssistantAccessEnabled(isEnabled: boolean): Promise<AssistantAccessState>;
+  setAssistantAccessScopes(scopes: AssistantAccessScope[]): Promise<AssistantAccessState>;
+  rotateAssistantAccessCredential(): Promise<AssistantAccessCredentialResult>;
+  transcribeVoice(samples: number[]): Promise<VoiceResult>;
   getWindowsStartup(): Promise<WindowsStartupState>;
   setWindowsStartup(enabled: boolean): Promise<WindowsStartupState>;
   regenerateLocalRestApiToken(): Promise<string>;

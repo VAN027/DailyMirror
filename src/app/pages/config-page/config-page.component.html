@@ -98,6 +98,11 @@
               />
             </section>
             @for (section of generalFormCfg; track section.key) {
+              @if (section.key === 'misc') {
+                <section class="config-section ai-section">
+                  <dm-ai-settings [isExpanded]="expandedSection === 'ai'" />
+                </section>
+              }
               <section class="config-section section-{{ section.key }}">
                 <config-section
                   (save)="saveGlobalCfg($event)"
@@ -161,6 +166,9 @@
             <h2 class="mat-h2 section-title">
               {{ 'PS.TABS.TIME_TRACKING' | translate }}
             </h2>
+            <section class="config-section activity-section">
+              <dm-activity-settings [isExpanded]="expandedSection === 'activity'" />
+            </section>
             @for (section of timeTrackingFormCfg; track section.key) {
               <section class="config-section section-{{ section.key }}">
                 <config-section

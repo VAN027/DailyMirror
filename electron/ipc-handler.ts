@@ -1,3 +1,6 @@
+import { initAiSettingsIpc } from './ai-settings';
+import { initActivityRecording } from './activity-recording';
+import { initVoiceRecognitionIpc } from './voice-recognition';
 import { log } from 'electron-log/main';
 import { pluginNodeExecutor } from './plugin-node-executor';
 import {
@@ -23,6 +26,9 @@ export const initIpcInterfaces = (): void => {
   initAppDataIpc();
   initAppControlIpc();
   initWindowsStartupIpc();
+  initAiSettingsIpc();
+  initActivityRecording();
+  initVoiceRecognitionIpc();
   initSystemIpc();
   initJiraIpc();
   initGlobalShortcutsIpc();

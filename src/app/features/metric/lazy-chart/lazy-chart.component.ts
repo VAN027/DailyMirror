@@ -91,6 +91,7 @@ export class LazyChartComponent implements OnDestroy {
   readonly height = input('400px');
   readonly shareFileName = input('chart.png');
   readonly enableTimeframeSelector = input(false);
+  readonly showShare = input(true);
 
   readonly chartClick = new EventEmitter<ChartClickEvent>();
 

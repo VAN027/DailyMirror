@@ -19,21 +19,23 @@
         </mat-radio-group>
       </div>
     }
-    <button
-      mat-icon-button
-      class="share-btn"
-      tabIndex="-1"
-      type="button"
-      (click)="shareChart()"
-      [disabled]="!isModuleLoaded() || isSharing()"
-      [matTooltip]="T.G.SHARE | translate"
-    >
-      @if (isSharing()) {
-        <mat-icon>hourglass_empty</mat-icon>
-      } @else {
-        <mat-icon>share</mat-icon>
-      }
-    </button>
+    @if (showShare()) {
+      <button
+        mat-icon-button
+        class="share-btn"
+        tabIndex="-1"
+        type="button"
+        (click)="shareChart()"
+        [disabled]="!isModuleLoaded() || isSharing()"
+        [matTooltip]="T.G.SHARE | translate"
+      >
+        @if (isSharing()) {
+          <mat-icon>hourglass_empty</mat-icon>
+        } @else {
+          <mat-icon>share</mat-icon>
+        }
+      </button>
+    }
   </div>
   @if (!isModuleLoaded()) {
     <div class="chart-loading">{{ T.LOCAL_UI.LOADING_CHART | translate }}</div>

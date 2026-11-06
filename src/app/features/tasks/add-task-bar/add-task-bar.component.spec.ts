@@ -283,6 +283,273 @@ describe('AddTaskBarComponent', () => {
     component = fixture.componentInstance;
   });
 
+  describe('voice task drafts', () => {
+    it('keeps successful row identities when reorganize is requested after partial creation', async () => {
+      component.voiceDrafts.set([
+        {
+          id: 'row',
+          title: 'already added',
+          note: '',
+          state: { ...component.stateService.state() },
+          selected: true,
+          needsTime: false,
+          requestedReminder: false,
+          needsReview: false,
+          createdId: 'existing-task',
+        },
+      ]);
+      await component.restartVoiceReview(false);
+      expect(component.voiceDrafts()[0].createdId).toBe('existing-task');
+      expect(component.voiceReorganizeDisabled()).toBeTrue();
+    });
+    it('shows a review card for a fallback without inventing a successful split', () => {
+      component.stateService.updateInputTxt('');
+      component.applyVoiceTask('整理资料，另外给张三打电话');
+      expect(component.isVoiceReview()).toBeTrue();
+      expect(component.voiceReviewRows().length).toBe(1);
+      expect(component.voiceReviewRows()[0].needsReview).toBeTrue();
+    });
+    it('edits a voice title inline and clears stale parsed title text', () => {
+      component.stateService.updateInputTxt('old');
+      component.editVoiceTitle({ id: 'single', title: '找张三确认报价' });
+      expect(component.stateService.state().cleanText).toBe('找张三确认报价');
+      expect(component.stateService.inputTxt()).toBe('找张三确认报价');
+    });
+    const firstDraft = {
+      title: '确认报价',
+      date: '2026-11-06',
+      time: null,
+      remind: false,
+      deadlineDate: null,
+      deadlineTime: null,
+      needsTimeConfirmation: false,
+    };
+    const secondDraft = {
+      ...firstDraft,
+      title: '交周报',
+      date: '2026-11-05',
+      deadlineDate: '2026-11-07',
+    };
+    const applyBatch = async (): Promise<void> => {
+      component.stateService.updateInputTxt('');
+      spyOn(component, 'focusInput');
+      await component.applyOrganizedVoice({
+        context: { ...component.voiceContext() },
+        draft: firstDraft,
+        drafts: [firstDraft, secondDraft],
+      });
+    };
+    it('keeps each draft edits and dates independent using the native editor', async () => {
+      await applyBatch();
+      const rows = component.voiceDrafts();
+      component.stateService.updateInputTxt('找张工确认报价');
+      component.stateService.updateDate('2026-11-08', null);
+      component.selectVoiceDraft(rows[1].id);
+      expect(component.stateService.inputTxt()).toBe('交周报');
+      expect(component.stateService.state().deadlineDate).toBe('2026-11-07');
+      component.selectVoiceDraft(rows[0].id);
+      expect(component.stateService.inputTxt()).toBe('找张工确认报价');
+      expect(component.stateService.state().date).toBe('2026-11-08');
+      expect(mockTaskService.add).not.toHaveBeenCalled();
+    });
+    it('adds selected drafts in order and preserves native deadline fields', async () => {
+      await applyBatch();
+      mockTaskService.add.and.returnValues('voice-1', 'voice-2');
+      await component.addVoiceDrafts();
+      expect(mockTaskService.add.calls.count()).toBe(2);
+      const calls = mockTaskService.add.calls.allArgs();
+      expect(calls[0][0]).toBe('确认报价');
+      expect(calls[0][2]?.dueDay).toBe('2026-11-06');
+      expect(calls[1][2]?.deadlineDay).toBe('2026-11-07');
+      expect(calls[1][3]).toBeTrue();
+    });
+    it('does not create unchecked or unresolved drafts', async () => {
+      await applyBatch();
+      component.voiceNeedsTimeConfirmation.set(true);
+      component.toggleVoiceDraft(component.voiceDrafts()[1].id, false);
+      await component.addVoiceDrafts();
+      expect(mockTaskService.add).not.toHaveBeenCalled();
+      expect(component.voiceDrafts().length).toBe(2);
+    });
+    it('can add a confirmed draft while retaining an ambiguous one', async () => {
+      await applyBatch();
+      component.voiceNeedsTimeConfirmation.set(true);
+      await component.addVoiceDrafts();
+      expect(mockTaskService.add.calls.count()).toBe(1);
+      expect(mockTaskService.add.calls.mostRecent().args[0]).toBe('交周报');
+      expect(component.stateService.inputTxt()).toBe('确认报价');
+      expect(component.voiceCanSubmit()).toBeFalse();
+    });
+    it('keeps notes with their own draft instead of duplicating them', async () => {
+      component.stateService.noteTxt.set('Only the original task note');
+      await applyBatch();
+      component.selectVoiceDraft(component.voiceDrafts()[1].id);
+      expect(component.stateService.noteTxt()).toBe('');
+      component.selectVoiceDraft(component.voiceDrafts()[0].id);
+      expect(component.stateService.noteTxt()).toBe('Only the original task note');
+    });
+    it('allows manual line splitting without creating tasks and requires review', () => {
+      spyOn(component, 'focusInput');
+      component.stateService.updateInputTxt('确认报价\n交周报');
+      component.splitVoiceDraft();
+      expect(component.voiceDrafts().map((row) => row.title)).toEqual([
+        '确认报价',
+        '交周报',
+      ]);
+      expect(component.voiceNeedsReview()).toBeTrue();
+      expect(mockTaskService.add).not.toHaveBeenCalled();
+    });
+    it('does not duplicate successful rows after a partial failure', async () => {
+      await applyBatch();
+      let attempts = 0;
+      mockTaskService.add.and.callFake(() => {
+        if (++attempts === 2) throw Error('mock failure');
+        return 'voice-' + attempts;
+      });
+      await component.addVoiceDrafts();
+      expect(component.voiceDrafts()[0].createdId).toBe('voice-1');
+      await component.addVoiceDrafts();
+      expect(mockTaskService.add.calls.count()).toBe(3);
+      expect(mockTaskService.add.calls.mostRecent().args[0]).toBe('交周报');
+    });
+    it('rejects a second submit while the first batch is in flight', async () => {
+      await applyBatch();
+      const pending = component.addVoiceDrafts();
+      await component.addVoiceDrafts();
+      await pending;
+      expect(mockTaskService.add.calls.count()).toBe(2);
+    });
+    it('applies an AI draft to native controls without creating a task', async () => {
+      component.stateService.updateInputTxt('');
+      spyOn(component, 'focusInput');
+      const context = { ...component.voiceContext() };
+      await component.applyOrganizedVoice({
+        context,
+        draft: {
+          title: '吃饭',
+          date: '2026-11-02',
+          time: '19:00',
+          remind: true,
+          needsTimeConfirmation: false,
+        },
+      });
+      expect(component.stateService.inputTxt()).toBe('吃饭');
+      expect(component.stateService.state().time).toBe('19:00');
+      expect(component.stateService.state().remindOption).toBe(
+        TaskReminderOptionId.AtStart,
+      );
+      expect(mockTaskService.add).not.toHaveBeenCalled();
+    });
+    it('does not overwrite a draft edited while AI was running', async () => {
+      const context = { ...component.voiceContext() };
+      component.stateService.updateInputTxt('用户修改');
+      await component.applyOrganizedVoice({
+        context,
+        draft: {
+          title: '吃饭',
+          date: '2026-11-02',
+          time: '19:00',
+          remind: true,
+          needsTimeConfirmation: false,
+        },
+      });
+      expect(component.stateService.inputTxt()).toBe('用户修改');
+    });
+    it('keeps an existing schedule when the proposed change is declined', async () => {
+      component.stateService.updateInputTxt('已有草稿');
+      component.stateService.updateDate('2026-11-02', '09:00');
+      mockMatDialog.open.and.returnValue({ afterClosed: () => of(false) } as never);
+      const context = { ...component.voiceContext() };
+      await component.applyOrganizedVoice({
+        context,
+        draft: {
+          title: '',
+          date: '2026-11-03',
+          time: '19:00',
+          remind: true,
+          needsTimeConfirmation: false,
+        },
+      });
+      expect(component.stateService.state().date).toBe('2026-11-02');
+      expect(component.stateService.inputTxt()).toBe('已有草稿');
+      expect(mockMatDialog.open).toHaveBeenCalled();
+    });
+    it('applies an existing schedule change only after confirmation', async () => {
+      component.stateService.updateInputTxt('已有草稿');
+      component.stateService.updateDate('2026-11-02', '09:00');
+      mockMatDialog.open.and.returnValue({ afterClosed: () => of(true) } as never);
+      spyOn(component, 'focusInput');
+      await component.applyOrganizedVoice({
+        context: { ...component.voiceContext() },
+        draft: {
+          title: '',
+          date: '2026-11-03',
+          time: '19:00',
+          remind: true,
+          needsTimeConfirmation: false,
+        },
+      });
+      expect(component.stateService.state().date).toBe('2026-11-03');
+      expect(component.stateService.inputTxt()).toBe('已有草稿');
+    });
+    it('blocks submission of an ambiguous clock until explicitly resolved', async () => {
+      component.stateService.updateInputTxt('');
+      spyOn(component, 'focusInput');
+      await component.applyOrganizedVoice({
+        context: { ...component.voiceContext() },
+        draft: {
+          title: '吃饭',
+          date: '2026-11-02',
+          time: null,
+          remind: false,
+          needsTimeConfirmation: true,
+        },
+      });
+      expect(component.voiceCanSubmit()).toBeFalse();
+      component.chooseArrangement('none');
+      expect(component.voiceCanSubmit()).toBeTrue();
+    });
+    it('restores an untouched fallback before retrying so text is not duplicated', () => {
+      component.stateService.updateInputTxt('');
+      component.stateService.updateDate('2026-11-02', null);
+      spyOn(component, 'focusInput');
+      component.applyVoiceTask('晚上七点钟喊我去吃饭');
+      component.retryVoiceOrganization();
+      expect(component.stateService.inputTxt()).toBe('');
+      expect(component.stateService.state().time).toBeNull();
+    });
+
+    it('fills the native schedule without creating a task', () => {
+      mockDateService.todayStr.and.returnValue('2026-11-02');
+      component.stateService.updateInputTxt('');
+      spyOn(component, 'focusInput');
+      component.applyVoiceTask('明天下午三点提醒我提交周报');
+      expect(component.stateService.inputTxt()).toBe('提交周报');
+      expect(component.stateService.state().date).toBe('2026-11-03');
+      expect(component.stateService.state().time).toBe('15:00');
+      expect(component.stateService.state().remindOption).toBe(
+        TaskReminderOptionId.AtStart,
+      );
+      expect(component.isAddToBottom()).toBeTrue();
+      expect(mockTaskService.add).not.toHaveBeenCalled();
+    });
+    it('preserves an existing draft and its schedule', () => {
+      component.stateService.updateInputTxt('已有草稿');
+      component.stateService.updateDate('2026-12-01', '09:00');
+      spyOn(component, 'focusInput');
+      component.applyVoiceTask('补充内容');
+      expect(component.stateService.inputTxt()).toBe('已有草稿 补充内容');
+      expect(component.stateService.state().date).toBe('2026-12-01');
+    });
+    it('keeps explicitly unscheduled speech out of today', () => {
+      component.stateService.updateInputTxt('');
+      spyOn(component, 'focusInput');
+      component.applyVoiceTask('暂不安排整理资料');
+      expect(component.stateService.state().date).toBeNull();
+      expect(component.stateService.state().isDateExplicitlyCleared).toBeTrue();
+    });
+  });
+
   describe('highlightSegments', () => {
     it('splits the input by the ranges parsed from that exact text', () => {
       component.stateService.updateInputTxt('Buy milk #shop');

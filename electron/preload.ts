@@ -1,3 +1,19 @@
+import {
+  ActivityDay,
+  ActivityRecordingState,
+} from './shared-with-frontend/activity-recording.model';
+import {
+  AiSettingsState,
+  AiSettingsUpdate,
+  AiTestResult,
+  AiVoiceRequest,
+  AiVoiceResult,
+} from './shared-with-frontend/ai-settings.model';
+import {
+  AssistantAccessCredentialResult,
+  AssistantAccessState,
+} from './shared-with-frontend/assistant-access.model';
+import { VoiceResult } from './shared-with-frontend/voice.model';
 import { ipcRenderer, webFrame, contextBridge, webUtils } from 'electron';
 import { ElectronAPI } from './electronAPI.d';
 import { WindowsStartupState } from './shared-with-frontend/windows-startup.model';
@@ -33,6 +49,40 @@ const _invoke: (channel: IPCEventValue, ...args: unknown[]) => Promise<unknown> 
 const consumeJiraApi = createJiraPreloadApiConsumer(_invoke);
 
 const ea: ElectronAPI = {
+  activityRecording: {
+    getState: () =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'state',
+      }) as Promise<ActivityRecordingState>,
+    saveSettings: (settings) =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'settings',
+        settings,
+      }) as Promise<ActivityRecordingState>,
+    getDay: (start, end) =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'day',
+        start,
+        end,
+      }) as Promise<ActivityDay>,
+    annotate: (id, annotation) =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'annotate',
+        id,
+        annotation,
+      }) as Promise<void>,
+    export: () => _invoke(IPC.ACTIVITY_RECORDING, { type: 'export' }) as Promise<void>,
+    clear: () =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'clear',
+      }) as Promise<ActivityRecordingState>,
+    openFolder: () =>
+      _invoke(IPC.ACTIVITY_RECORDING, { type: 'folder' }) as Promise<void>,
+    chooseDirectory: () =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'directory',
+      }) as Promise<ActivityRecordingState>,
+  },
   on: (channel: string, listener: (...args: unknown[]) => void) => {
     // NOTE: there is no proper way to unsubscribe apart from unsubscribing all
     ipcRenderer.on(channel, toPayloadOnlyIpcListener(listener));
@@ -44,6 +94,26 @@ const ea: ElectronAPI = {
   // INVOKE
   // ------
   getUserDataPath: () => _invoke('GET_PATH', 'userData') as Promise<string>,
+  getAiSettings: () => _invoke(IPC.AI_SETTINGS_GET) as Promise<AiSettingsState>,
+  saveAiSettings: (settings: AiSettingsUpdate) =>
+    _invoke(IPC.AI_SETTINGS_SAVE, settings) as Promise<AiSettingsState>,
+  testAiConnection: () => _invoke(IPC.AI_CONNECTION_TEST) as Promise<AiTestResult>,
+  organizeVoice: (request: AiVoiceRequest) =>
+    _invoke(IPC.AI_ORGANIZE_VOICE, request) as Promise<AiVoiceResult>,
+  cancelVoiceOrganization: (id: string) =>
+    _invoke(IPC.AI_CANCEL_VOICE, id) as Promise<void>,
+  getAssistantAccessState: () =>
+    _invoke(IPC.ASSISTANT_ACCESS_GET_STATE) as Promise<AssistantAccessState>,
+  setAssistantAccessEnabled: (isEnabled) =>
+    _invoke(IPC.ASSISTANT_ACCESS_SET_ENABLED, isEnabled) as Promise<AssistantAccessState>,
+  setAssistantAccessScopes: (scopes) =>
+    _invoke(IPC.ASSISTANT_ACCESS_SET_SCOPES, scopes) as Promise<AssistantAccessState>,
+  rotateAssistantAccessCredential: () =>
+    _invoke(
+      IPC.ASSISTANT_ACCESS_ROTATE_CREDENTIAL,
+    ) as Promise<AssistantAccessCredentialResult>,
+  transcribeVoice: (samples) =>
+    _invoke(IPC.TRANSCRIBE_VOICE, samples) as Promise<VoiceResult>,
   getWindowsStartup: () =>
     _invoke(IPC.GET_WINDOWS_STARTUP) as Promise<WindowsStartupState>,
   setWindowsStartup: (enabled) =>

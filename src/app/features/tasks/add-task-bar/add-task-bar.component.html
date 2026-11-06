@@ -1,32 +1,13 @@
 <div
   class="add-task-container"
   [class.isGlobalBarVariant]="isGlobalBarVariant()"
+  [attr.inert]="voiceBatchAdding() ? '' : null"
   @blendInOut
 >
-  @if (!isSearchMode()) {
-    <div class="dm-arrangement">
-      <label
-        >{{ T.DM.ARRANGE | translate }}
-        <select
-          [ngModel]="arrangement()"
-          (ngModelChange)="chooseArrangement($event)"
-        >
-          <option value="today">{{ T.DM.TODAY | translate }}</option>
-          <option value="date">{{ T.DM.DATE | translate }}</option>
-          <option value="none">{{ T.DM.UNPLANNED | translate }}</option>
-        </select>
-      </label>
-      @if (arrangement() === 'date') {
-        <input
-          type="date"
-          [attr.aria-label]="T.DM.DATE | translate"
-          [ngModel]="stateService.state().date"
-          (ngModelChange)="chooseDate($event)"
-        />
-      }
-    </div>
-  }
-  <div class="input-section">
+  <div
+    class="input-section"
+    [class.voice-hidden]="isVoiceReview()"
+  >
     <!-- Wrapper carries the vertical padding: cdkTextareaAutosize sizes the
          textarea to rows*line-height and ignores its own padding, so the
          breathing room lives here while the field grows by a line at a time. -->
@@ -97,7 +78,7 @@
           class="e2e-add-task-submit add-task-submit-btn"
           (click)="onSubmitBtnClick()"
           type="submit"
-          [disabled]="!isSubmitVisible()"
+          [disabled]="!isSubmitVisible() || (!voiceDrafts().length && !voiceCanSubmit())"
           [attr.aria-label]="T.F.TASK.ADD_TASK_BAR.TOOLTIP_ADD_TASK | translate"
           [matTooltip]="T.F.TASK.ADD_TASK_BAR.TOOLTIP_ADD_TASK | translate"
           matTooltipPosition="above"
@@ -150,6 +131,14 @@
       <!-- Note toggle only makes sense while composing a task (the note field
            lives in create mode), so it is hidden in search mode. -->
       @if (!isSearchMode()) {
+        <voice-task-button
+          [disabled]="!!voiceDrafts().length"
+          [today]="voiceToday"
+          [context]="voiceContext()"
+          (transcribed)="voiceOriginalText.set($event)"
+          (recognized)="applyVoiceTask($event)"
+          (organized)="applyOrganizedVoice($event)"
+        />
         <button
           mat-icon-button
           class="note-toggle-btn"
@@ -209,15 +198,63 @@
       }
     </div>
   } @else {
-    <add-task-bar-actions
-      [isHideTagBtn]="!!planForDay()"
-      [isHideDueBtn]="!!planForDay()"
-      (refocus)="focusInput()"
-      (scheduleDialogOpenChange)="onScheduleDialogOpenChange($event)"
-    >
-      <ng-container [ngTemplateOutlet]="inlineActionControls"></ng-container>
-    </add-task-bar-actions>
+    <div [class.voice-hidden]="isVoiceReview()">
+      <add-task-bar-actions
+        [isHideTagBtn]="!!planForDay()"
+        [isHideDueBtn]="!!planForDay()"
+        (refocus)="focusInput()"
+        (scheduleDialogOpenChange)="onScheduleDialogOpenChange($event)"
+      >
+        <ng-container [ngTemplateOutlet]="inlineActionControls"></ng-container>
+      </add-task-bar-actions>
+    </div>
 
+    @if (isVoiceReview()) {
+      <voice-task-review
+        [rows]="voiceReviewRows()"
+        [reorganizeDisabled]="voiceReorganizeDisabled()"
+        [original]="voiceOriginalText()"
+        [today]="voiceToday()"
+        [busy]="!!voiceButton()?.isBusy() || voiceApplying() || voiceBatchAdding()"
+        (titleChanged)="editVoiceTitle($event)"
+        (selected)="selectVoiceReview($event)"
+        (action)="voiceReviewAction($event)"
+        (submitTasks)="addTask()"
+        (cancelReview)="cancelVoiceReview()"
+        (rerecord)="restartVoiceReview(true)"
+        (retry)="restartVoiceReview(false)"
+      >
+        @if (voiceAdvanced()) {
+          <add-task-bar-actions
+            (scheduleDialogOpenChange)="onScheduleDialogOpenChange($event)"
+          />
+          <button
+            mat-button
+            type="button"
+            (click)="toggleNote()"
+          >
+            {{ T.F.TASK.ADD_TASK_BAR.TOOLTIP_NOTE | translate }}
+          </button>
+          <button
+            mat-button
+            type="button"
+            (click)="voiceAdvanced.set(false)"
+          >
+            {{ T.G.CLOSE | translate }}
+          </button>
+        }
+        @if (voiceSplitMode()) {
+          <p>{{ T.DM.AI.SPLIT_LINES | translate }}</p>
+          <button
+            mat-button
+            type="button"
+            (click)="splitVoiceDraft(); voiceSplitMode.set(false)"
+          >
+            {{ T.DM.AI.SPLIT_SHORT | translate }}
+          </button>
+        }
+      </voice-task-review>
+    }
     @if (stateService.isNoteExpanded()) {
       <div
         class="note-input-section"

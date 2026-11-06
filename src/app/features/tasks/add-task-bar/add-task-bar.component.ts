@@ -1,3 +1,11 @@
+import { VoiceReviewRow, VoiceTaskReviewComponent } from './voice-task-review.component';
+import { AddTaskBarState } from './add-task-bar.const';
+import {
+  OrganizedVoiceTask,
+  VoiceTaskButtonComponent,
+  VoiceTaskContext,
+} from './voice-task-button.component';
+import { parseVoiceTask } from './voice-task-parser';
 import {
   afterRenderEffect,
   AfterViewInit,
@@ -19,7 +27,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormsModule } from '@angular/forms';
 import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { MentionModule } from '../../../ui/mentions';
-import { MatIconButton } from '@angular/material/button';
+import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 import { MatTooltip } from '@angular/material/tooltip';
 import { AsyncPipe, NgTemplateOutlet } from '@angular/common';
@@ -47,8 +55,8 @@ import {
 } from 'rxjs/operators';
 import { IS_ANDROID_WEB_VIEW_TOKEN } from '../../../util/is-android-web-view';
 import { IosKeyboardService } from '../../../core/theme/ios-keyboard.service';
-import { BehaviorSubject, combineLatest, from, Observable } from 'rxjs';
-import { MatDialog } from '@angular/material/dialog';
+import { BehaviorSubject, combineLatest, firstValueFrom, from, Observable } from 'rxjs';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { DialogConfirmComponent } from '../../../ui/dialog-confirm/dialog-confirm.component';
 import {
   MatAutocomplete,
@@ -97,6 +105,18 @@ export interface TaskAddEvent {
   isNewTask: boolean;
 }
 
+interface VoiceDraftRow {
+  id: string;
+  title: string;
+  note: string;
+  state: AddTaskBarState;
+  selected: boolean;
+  needsTime: boolean;
+  requestedReminder: boolean;
+  needsReview: boolean;
+  createdId?: string;
+}
+
 @Component({
   selector: 'add-task-bar',
   templateUrl: './add-task-bar.component.html',
@@ -131,6 +151,9 @@ export interface TaskAddEvent {
     AddTaskBarActionsComponent,
     TranslateModule,
     SelectOptionRowComponent,
+    VoiceTaskButtonComponent,
+    MatButton,
+    VoiceTaskReviewComponent,
   ],
   providers: [AddTaskBarStateService, AddTaskBarParserService],
 })
@@ -167,6 +190,327 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
   tagsToRemove = input<string[]>([]);
   planForDay = input<string>();
 
+  private _voiceConfirmDialog?: MatDialogRef<DialogConfirmComponent>;
+  private _voiceGeneration = 0;
+  private _voiceFallback?: {
+    original: VoiceTaskContext;
+    applied: VoiceTaskContext;
+    remindOption: TaskReminderOptionId | null;
+  };
+  readonly voiceButton = viewChild(VoiceTaskButtonComponent);
+  readonly voiceOriginalText = signal('');
+  readonly voiceNeedsTimeConfirmation = signal(false);
+  readonly voiceApplying = signal(false);
+  readonly voiceDrafts = signal<VoiceDraftRow[]>([]);
+  readonly activeVoiceDraft = signal('');
+  readonly voiceBatchAdding = signal(false);
+  readonly voiceNeedsReview = signal(false);
+  readonly voiceAdvanced = signal(false);
+  readonly voiceSplitMode = signal(false);
+  readonly voiceSingleSelected = signal(true);
+  readonly voiceReorganizeDisabled = computed(() =>
+    this.voiceDrafts().some((row) => !!row.createdId),
+  );
+  readonly isVoiceReview = computed(
+    () => !!this.voiceOriginalText() && !this.isSearchMode(),
+  );
+  readonly voiceReviewRows = computed<VoiceReviewRow[]>(() => {
+    const current = this.stateService.state();
+    const rows = this.voiceDrafts().length
+      ? this.voiceDrafts()
+      : [
+          {
+            id: 'single',
+            title: this.stateService.inputTxt(),
+            state: current,
+            selected: this.voiceSingleSelected(),
+            needsTime: this.voiceNeedsTimeConfirmation(),
+            needsReview: this.voiceNeedsReview(),
+          },
+        ];
+    return rows.map((row) => {
+      const active = row.id === 'single' || row.id === this.activeVoiceDraft();
+      const state = active ? current : row.state;
+      const project = this.projects().find((item) => item.id === state.projectId);
+      return {
+        ...row,
+        title: active ? this.stateService.inputTxt() : row.title,
+        state,
+        needsTime:
+          (active ? this.voiceNeedsTimeConfirmation() : row.needsTime) &&
+          !state.time &&
+          !state.isDateExplicitlyCleared,
+        needsReview: active ? this.voiceNeedsReview() : row.needsReview,
+        project:
+          project?.id === 'INBOX_PROJECT'
+            ? this._translateService.instant(T.G.INBOX_PROJECT_TITLE)
+            : project?.title || '',
+      };
+    });
+  });
+
+  editVoiceTitle(event: { id: string; title: string }): void {
+    if (event.id !== 'single' && event.id !== this.activeVoiceDraft())
+      this.selectVoiceDraft(event.id);
+    this.stateService.updateInputTxt(event.title);
+    this.stateService.updateCleanText(event.title);
+  }
+
+  voiceReviewAction(event: { id: string; type: string }): void {
+    if (event.id !== 'single') this.selectVoiceDraft(event.id);
+    switch (event.type) {
+      case 'date':
+        this.actionsComponent()?.openScheduleDialog();
+        break;
+      case 'deadline':
+        this.actionsComponent()?.openDeadlineDialog();
+        break;
+      case 'remove':
+        if (event.id === 'single') this.cancelVoiceReview();
+        else this.removeVoiceDraft(event.id);
+        break;
+      case 'reviewed':
+        this.voiceNeedsReview.set(false);
+        break;
+      case 'noTime':
+        this.stateService.updateTime(null);
+        this.stateService.updateRemindOption(TaskReminderOptionId.DoNotRemind);
+        this.confirmVoiceTime();
+        break;
+      case 'split':
+        this.voiceSplitMode.set(true);
+        break;
+      case 'advanced':
+        this.voiceAdvanced.set(true);
+        break;
+    }
+  }
+
+  selectVoiceReview(event: { id: string; selected: boolean }): void {
+    if (event.id === 'single') this.voiceSingleSelected.set(event.selected);
+    else this.toggleVoiceDraft(event.id, event.selected);
+  }
+
+  cancelVoiceReview(): void {
+    this.voiceButton()?.cancel();
+    this.closed.emit();
+  }
+
+  async restartVoiceReview(record: boolean): Promise<void> {
+    if (!record && this.voiceReorganizeDisabled()) return;
+    const original = this.voiceOriginalText();
+    this._resetAfterAdd();
+    this.stateService.updateDate(this._dateService.todayStr(), null);
+    this.stateService.clearDeadline();
+    this.stateService.updateRemindOption(TaskReminderOptionId.DoNotRemind);
+    if (record) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (!this._voiceDestroyed) await this.voiceButton()?.toggle();
+    } else {
+      this.voiceOriginalText.set(original);
+      void this.voiceButton()?.retry({ ...this.voiceContext() });
+    }
+  }
+  private _voiceRequestedReminder = false;
+  private _batchEvents: TaskAddEvent[] | null = null;
+  private _voiceDestroyed = false;
+  readonly voiceContext = computed(() => {
+    const state = this.stateService.state();
+    return {
+      title: this.stateService.inputTxt(),
+      date: state.date,
+      time: state.time,
+      deadlineDate: state.deadlineDate,
+      deadlineTime: state.deadlineTime,
+      remind:
+        !!state.time &&
+        (state.remindOption ??
+          this._globalConfigService.cfg()?.reminder.defaultTaskRemindOption ??
+          DEFAULT_GLOBAL_CONFIG.reminder.defaultTaskRemindOption) !==
+          TaskReminderOptionId.DoNotRemind,
+    };
+  });
+  readonly voiceToday = (): string => this._dateService.todayStr();
+  readonly voiceCanSubmit = computed(
+    () =>
+      !this.voiceButton()?.isBusy() &&
+      !this.voiceApplying() &&
+      !this.voiceBatchAdding() &&
+      !this.voiceNeedsReview() &&
+      (!this.voiceNeedsTimeConfirmation() ||
+        !!this.stateService.state().time ||
+        this.stateService.state().isDateExplicitlyCleared),
+  );
+
+  private _saveVoiceDraft(): void {
+    const id = this.activeVoiceDraft();
+    this.voiceDrafts.update((rows) =>
+      rows.map((row) =>
+        row.id === id
+          ? {
+              ...row,
+              title: this.stateService.inputTxt(),
+              note: this.stateService.noteTxt(),
+              state: { ...this.stateService.state() },
+              needsTime: this.voiceNeedsTimeConfirmation(),
+              requestedReminder: this._voiceRequestedReminder,
+              needsReview: this.voiceNeedsReview(),
+            }
+          : row,
+      ),
+    );
+  }
+
+  selectVoiceDraft(id: string): void {
+    if (this.voiceBatchAdding()) return;
+    this._saveVoiceDraft();
+    const row = this.voiceDrafts().find((item) => item.id === id);
+    if (!row || row.createdId) return;
+    this.activeVoiceDraft.set(id);
+    this._parserService.resetPreviousResult();
+    this.stateService.restoreDraft(row.state, row.title);
+    this.stateService.noteTxt.set(row.note);
+    this.voiceNeedsTimeConfirmation.set(row.needsTime);
+    this.voiceNeedsReview.set(row.needsReview);
+    this._voiceRequestedReminder = row.requestedReminder;
+    this.focusInput();
+  }
+
+  toggleVoiceDraft(id: string, selected: boolean): void {
+    this.voiceDrafts.update((rows) =>
+      rows.map((row) => (row.id === id ? { ...row, selected } : row)),
+    );
+  }
+
+  removeVoiceDraft(id: string): void {
+    if (this.voiceBatchAdding()) return;
+    this._saveVoiceDraft();
+    this.voiceDrafts.update((rows) => rows.filter((row) => row.id !== id));
+    const next = this.voiceDrafts().find((row) => !row.createdId);
+    if (next) this.selectVoiceDraft(next.id);
+    else {
+      this._resetAfterAdd();
+      this.voiceDrafts.set([]);
+    }
+  }
+
+  confirmVoiceTime(): void {
+    if (this._voiceRequestedReminder && this.stateService.state().time) {
+      this.stateService.updateRemindOption(TaskReminderOptionId.AtStart);
+    }
+    this.voiceNeedsTimeConfirmation.set(false);
+  }
+
+  splitVoiceDraft(): void {
+    if (this.voiceBatchAdding()) return;
+    if (this.voiceDrafts().find((row) => row.id === this.activeVoiceDraft())?.createdId)
+      return;
+    const titles = this.stateService
+      .inputTxt()
+      .split(/\n+/)
+      .map((title) => title.trim())
+      .filter(Boolean);
+    if (titles.length < 2 || titles.length > 20) return;
+    this._saveVoiceDraft();
+    const state = this.stateService.state();
+    const rows = titles.map(
+      (title, index): VoiceDraftRow => ({
+        id: crypto.randomUUID(),
+        title,
+        state: { ...state, cleanText: null },
+        selected: true,
+        note: index === 0 ? this.stateService.noteTxt() : '',
+        needsTime: this.voiceNeedsTimeConfirmation(),
+        requestedReminder: this._voiceRequestedReminder,
+        needsReview: true,
+      }),
+    );
+    const current = this.activeVoiceDraft();
+    this.voiceDrafts.update((existing) =>
+      existing.length
+        ? existing.flatMap((row) => (row.id === current ? rows : [row]))
+        : rows,
+    );
+    this.activeVoiceDraft.set('');
+    this.selectVoiceDraft(rows[0].id);
+  }
+
+  async addVoiceDrafts(): Promise<void> {
+    if (this.voiceBatchAdding() || this.voiceButton()?.isBusy()) return;
+    this._saveVoiceDraft();
+    const selected = this.voiceDrafts().filter((row) => row.selected && !row.createdId);
+    if (!selected.length) return;
+    this.voiceBatchAdding.set(true);
+    this._batchEvents = [];
+    try {
+      for (const row of selected) {
+        if (this._voiceDestroyed) break;
+        if (
+          !row.title.trim() ||
+          row.needsReview ||
+          (row.needsTime && !row.state.time && !row.state.isDateExplicitlyCleared)
+        )
+          continue;
+        this.activeVoiceDraft.set(row.id);
+        this.voiceNeedsTimeConfirmation.set(row.needsTime);
+        this.voiceNeedsReview.set(row.needsReview);
+        this._voiceRequestedReminder = row.requestedReminder;
+        this._parserService.resetPreviousResult();
+        this.stateService.restoreDraft(row.state, row.title);
+        this.stateService.noteTxt.set(row.note);
+        if (row.requestedReminder && row.state.time)
+          this.stateService.updateRemindOption(TaskReminderOptionId.AtStart);
+        await this.addTask(true);
+      }
+      // Let queued store actions settle before the caller can close this bar.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const events = this._batchEvents;
+      const ids = events.map((event) => event.taskId);
+      this._batchEvents = null;
+      this.notifyVoiceAdded(ids);
+      const remaining = this.voiceDrafts().find((row) => !row.createdId);
+      if (!remaining && events.length) {
+        this._resetAfterAdd();
+        this.afterTaskAdd.emit(events[events.length - 1]);
+      } else if (remaining) {
+        this.voiceBatchAdding.set(false);
+        this.selectVoiceDraft(remaining.id);
+        if (!ids.length) this._snackService.open(T.DM.AI.REMAINING);
+      }
+    } catch {
+      const ids = this._batchEvents?.map((event) => event.taskId) ?? [];
+      if (ids.length) this.notifyVoiceAdded(ids);
+      else this._snackService.open({ msg: T.DM.AI.REMAINING, type: 'WARNING' });
+      const remaining = this.voiceDrafts().find((row) => !row.createdId);
+      this.voiceBatchAdding.set(false);
+      if (remaining) this.selectVoiceDraft(remaining.id);
+    } finally {
+      this._batchEvents = null;
+      this.voiceBatchAdding.set(false);
+    }
+  }
+
+  private async undoVoiceTasks(ids: string[]): Promise<void> {
+    const dialog = this._matDialog.open(DialogConfirmComponent, {
+      data: {
+        message: T.DM.AI.UNDO_CONFIRM,
+      },
+    });
+    if (await firstValueFrom(dialog.afterClosed()))
+      this._taskService.removeMultipleTasks(ids);
+  }
+
+  private notifyVoiceAdded(ids: string[]): void {
+    if (!ids.length) return;
+    this._snackService.open({
+      msg: T.DM.AI.ADDED,
+      translateParams: { count: ids.length },
+      actionStr: T.G.UNDO,
+      actionFn: () => {
+        void this.undoVoiceTasks(ids);
+      },
+    });
+  }
   readonly isChoosingDate = signal(false);
   readonly arrangement = computed(() => {
     const date = this.stateService.state().date;
@@ -176,6 +520,175 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
         ? 'today'
         : 'none';
   });
+
+  retryVoiceOrganization(): void {
+    const fallback = this._voiceFallback;
+    if (fallback) {
+      if (JSON.stringify(this.voiceContext()) !== JSON.stringify(fallback.applied)) {
+        this._snackService.open(T.DM.AI.DRAFT_CHANGED);
+        return;
+      }
+      const original = fallback.original;
+      if (original.date) this.stateService.updateDate(original.date, original.time);
+      else this.stateService.clearDate();
+      this.stateService.updateRemindOption(fallback.remindOption);
+      this.stateService.updateDeadline(
+        original.deadlineDate ?? null,
+        original.deadlineTime ?? null,
+      );
+      this.stateService.updateCleanText(original.title);
+      this.stateService.updateInputTxt(original.title);
+    }
+    void this.voiceButton()?.retry({ ...this.voiceContext() });
+  }
+
+  async applyOrganizedVoice(event: OrganizedVoiceTask): Promise<void> {
+    const generation = this._voiceGeneration;
+    const unchanged = (): boolean => {
+      const current = this.voiceContext();
+      return (
+        generation === this._voiceGeneration &&
+        current.title === event.context.title &&
+        current.date === event.context.date &&
+        current.time === event.context.time &&
+        current.remind === event.context.remind &&
+        current.deadlineDate === event.context.deadlineDate &&
+        current.deadlineTime === event.context.deadlineTime
+      );
+    };
+    if (!unchanged()) {
+      this._snackService.open(T.DM.AI.DRAFT_CHANGED);
+      return;
+    }
+    if (event.drafts && event.drafts.length > 1) {
+      if (
+        event.context.title.trim() &&
+        (event.draft.date !== event.context.date ||
+          event.draft.time !== event.context.time ||
+          event.draft.remind !== event.context.remind ||
+          event.draft.deadlineDate !== event.context.deadlineDate)
+      ) {
+        const ref = this._matDialog.open(DialogConfirmComponent, {
+          data: { message: T.DM.AI.BATCH_CHANGE },
+        });
+        if (!(await firstValueFrom(ref.afterClosed())) || !unchanged()) return;
+      }
+      const base = this.stateService.state();
+      const rows = event.drafts.map(
+        (draft, index): VoiceDraftRow => ({
+          id: crypto.randomUUID(),
+          selected: true,
+          note: index === 0 ? this.stateService.noteTxt() : '',
+          title:
+            index === 0 && event.context.title.trim()
+              ? [event.context.title.trim(), draft.title].filter(Boolean).join(' ')
+              : draft.title,
+          state: {
+            ...base,
+            cleanText: null,
+            date: draft.date,
+            time: draft.time,
+            isDateExplicitlyCleared: !draft.date,
+            repeat: null,
+            remindOption: draft.remind
+              ? TaskReminderOptionId.AtStart
+              : TaskReminderOptionId.DoNotRemind,
+            deadlineDate: draft.deadlineDate ?? null,
+            deadlineTime: draft.deadlineTime ?? null,
+            deadlineRemindOption: TaskReminderOptionId.DoNotRemind,
+          },
+          needsTime: draft.needsTimeConfirmation,
+          requestedReminder: !!draft.requestedReminder,
+          needsReview: !!draft.needsReview,
+        }),
+      );
+      this.voiceDrafts.set(rows);
+      this.activeVoiceDraft.set('');
+      this.selectVoiceDraft(rows[0].id);
+      return;
+    }
+    this.voiceApplying.set(true);
+    try {
+      const draft = event.draft;
+      this._voiceRequestedReminder = !!draft.requestedReminder;
+      this.voiceNeedsReview.set(!!draft.needsReview);
+      const hasExisting = !!event.context.title.trim();
+      const scheduleChanged =
+        draft.date !== event.context.date ||
+        draft.time !== event.context.time ||
+        draft.remind !== event.context.remind ||
+        (draft.deadlineDate !== undefined &&
+          draft.deadlineDate !== event.context.deadlineDate) ||
+        (draft.deadlineTime !== undefined &&
+          draft.deadlineTime !== event.context.deadlineTime);
+      if (hasExisting && scheduleChanged) {
+        this._voiceConfirmDialog = this._matDialog.open(DialogConfirmComponent, {
+          data: {
+            title: T.DM.AI.CHANGE_TITLE,
+            message: T.DM.AI.CHANGE_MESSAGE,
+            translateParams: {
+              date: draft.date || this._translateService.instant(T.DM.UNPLANNED),
+              time: draft.time || '—',
+              reminder: this._translateService.instant(
+                draft.remind ? T.DM.AI.REMINDER_ON : T.DM.AI.REMINDER_OFF,
+              ),
+            },
+          },
+        });
+        const accepted = await firstValueFrom(this._voiceConfirmDialog.afterClosed());
+        this._voiceConfirmDialog = undefined;
+        if (!accepted || !unchanged()) return;
+      }
+      if (draft.date) this.stateService.updateDate(draft.date, draft.time);
+      else this.stateService.clearDate();
+      if (draft.deadlineDate !== undefined)
+        this.stateService.updateDeadline(draft.deadlineDate, draft.deadlineTime ?? null);
+      if (!hasExisting || draft.remind !== event.context.remind) {
+        this.stateService.updateRemindOption(
+          draft.remind ? TaskReminderOptionId.AtStart : TaskReminderOptionId.DoNotRemind,
+        );
+      }
+      const title = [hasExisting ? event.context.title.trim() : '', draft.title]
+        .filter(Boolean)
+        .join(' ');
+      this.stateService.updateCleanText(title);
+      this.stateService.updateInputTxt(title);
+      this.isChoosingDate.set(false);
+      if (!hasExisting) this.isAddToBottom.set(true);
+      this.voiceNeedsTimeConfirmation.set(draft.needsTimeConfirmation);
+      this.focusInput();
+    } finally {
+      this.voiceApplying.set(false);
+    }
+  }
+
+  applyVoiceTask(text: string): void {
+    this.voiceOriginalText.set(text);
+    const original = { ...this.voiceContext() };
+    const remindOption = this.stateService.state().remindOption;
+    const existing = this.stateService.inputTxt().trim();
+    if (existing) {
+      this.stateService.updateInputTxt(`${existing} ${text}`);
+    } else {
+      const draft = parseVoiceTask(text, this._dateService.todayStr());
+      this.voiceNeedsTimeConfirmation.set(!!draft.needsTimeConfirmation);
+      this.voiceNeedsReview.set(!!draft.needsReview);
+      this._voiceRequestedReminder = !!draft.requestedReminder;
+      if (draft.deadlineDate)
+        this.stateService.updateDeadline(draft.deadlineDate, draft.deadlineTime ?? null);
+      if (draft.date) this.stateService.updateDate(draft.date, draft.time);
+      else this.stateService.clearDate();
+      this.stateService.updateRemindOption(
+        draft.remind ? TaskReminderOptionId.AtStart : TaskReminderOptionId.DoNotRemind,
+      );
+      this.stateService.updateCleanText(draft.title);
+      this.stateService.updateInputTxt(draft.title);
+      this.isChoosingDate.set(false);
+      this.isAddToBottom.set(true);
+    }
+    this._voiceFallback = { original, applied: { ...this.voiceContext() }, remindOption };
+    this.focusInput();
+  }
 
   chooseArrangement(value: string): void {
     this.isChoosingDate.set(value === 'date');
@@ -389,6 +902,9 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this._voiceDestroyed = true;
+    ++this._voiceGeneration;
+    this._voiceConfirmDialog?.close(false);
     window.clearTimeout(this._focusTimeout);
     window.clearTimeout(this._autocompleteTimeout);
     document.body.classList.remove(BodyClass.isAddTaskBarOpen);
@@ -447,6 +963,10 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
       .pipe(
         switchMap(
           ([title, config, allTags, allProjects, defaultProject, defaultDateInfo]) => {
+            if (this.voiceOriginalText()) {
+              this.stateService.updateCleanText(title);
+              return from(Promise.resolve());
+            }
             const { date, time } = defaultDateInfo;
             return from(
               this._parserService.parseAndUpdateText(
@@ -486,8 +1006,16 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   // Public methods
-  async addTask(): Promise<void> {
-    if (this._processingAutocompleteSelection || this._isAddingTask) {
+  async addTask(fromVoiceBatch = false): Promise<void> {
+    if (!fromVoiceBatch && this.voiceDrafts().length) {
+      await this.addVoiceDrafts();
+      return;
+    }
+    if (
+      (!fromVoiceBatch && !this.voiceCanSubmit()) ||
+      this._processingAutocompleteSelection ||
+      this._isAddingTask
+    ) {
       return;
     }
 
@@ -502,6 +1030,13 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
     }
 
     const currentState = this.stateService.state();
+    if (
+      this._voiceRequestedReminder &&
+      currentState.time &&
+      this.voiceNeedsTimeConfirmation()
+    ) {
+      this.stateService.updateRemindOption(TaskReminderOptionId.AtStart);
+    }
     if (this.isChoosingDate() && !currentState.date) return;
     const rawInput = this.stateService.inputTxt().trim();
     if (!rawInput) return;
@@ -511,7 +1046,15 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
 
     this._isAddingTask = true;
     try {
-      const state = currentState;
+      const state = {
+        ...currentState,
+        remindOption:
+          this._voiceRequestedReminder &&
+          currentState.time &&
+          this.voiceNeedsTimeConfirmation()
+            ? TaskReminderOptionId.AtStart
+            : currentState.remindOption,
+      };
       let finalTagIds = [...state.tagIds, ...state.tagIdsFromTxt];
 
       if (this.hasNewTags()) {
@@ -622,8 +1165,18 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
         title,
         this.isAddToBacklog(),
         taskData,
-        this.isAddToBottom(),
+        fromVoiceBatch ? true : this.isAddToBottom(),
+        !!this.voiceOriginalText(),
       );
+      if (fromVoiceBatch) {
+        const event = { taskId, isAddToBottom: true, isNewTask: true };
+        this._batchEvents?.push(event);
+        this.voiceDrafts.update((rows) =>
+          rows.map((row) =>
+            row.id === this.activeVoiceDraft() ? { ...row, createdId: taskId } : row,
+          ),
+        );
+      }
 
       // Resolve remind option once for both scheduleTask and repeat config paths
       const resolvedRemindOption =
@@ -690,12 +1243,22 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
         }
       }
 
-      this.afterTaskAdd.emit({
-        taskId,
-        isAddToBottom: this.isAddToBottom(),
-        isNewTask: true,
-      });
-      this._resetAfterAdd();
+      if (!fromVoiceBatch && this.voiceOriginalText())
+        this._snackService.open({
+          msg: T.DM.AI.ADDED,
+          translateParams: { count: 1 },
+          actionStr: T.G.UNDO,
+          actionFn: () => {
+            void this.undoVoiceTasks([taskId]);
+          },
+        });
+      if (!fromVoiceBatch)
+        this.afterTaskAdd.emit({
+          taskId,
+          isAddToBottom: this.isAddToBottom(),
+          isNewTask: true,
+        });
+      if (!fromVoiceBatch) this._resetAfterAdd();
     } finally {
       this._isAddingTask = false;
     }
@@ -1019,6 +1582,19 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   private _resetAfterAdd(): void {
+    this.voiceAdvanced.set(false);
+    this.voiceSplitMode.set(false);
+    this.voiceSingleSelected.set(true);
+    this.voiceDrafts.set([]);
+    this.activeVoiceDraft.set('');
+    this.voiceNeedsReview.set(false);
+    this._voiceRequestedReminder = false;
+    ++this._voiceGeneration;
+    this._voiceConfirmDialog?.close(false);
+    this.voiceButton()?.cancel();
+    this._voiceFallback = undefined;
+    this.voiceOriginalText.set('');
+    this.voiceNeedsTimeConfirmation.set(false);
     this.stateService.resetAfterAdd();
     if (this._defaultTagIds.length > 0) {
       this.stateService.updateTagIds(this._defaultTagIds);
@@ -1038,6 +1614,7 @@ export class AddTaskBarComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   focusInput(selectAll: boolean = false): void {
+    if (this.isVoiceReview()) return;
     // Cancel any existing timeout
     if (this._focusTimeout !== undefined) {
       window.clearTimeout(this._focusTimeout);

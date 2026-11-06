@@ -62,6 +62,12 @@ export class AddTaskBarStateService {
     this.isAutoDetected.set(false);
   }
 
+  restoreDraft(state: AddTaskBarState, title: string): void {
+    this._taskInputState.set({ ...state });
+    this.inputTxt.set(title);
+    this.syntaxHighlight.set(null);
+  }
+
   updateDate(date: string | null, time?: string | null, cleanedInputTxt?: string): void {
     this._taskInputState.update((state) => ({
       ...state,

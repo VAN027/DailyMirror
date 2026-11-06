@@ -141,3 +141,9 @@ data/
 *.mobileprovision
 *.p12
 *.p8
+
+# Generated ActivityWatch runtime and build intermediates
+/build/activitywatch/
+/build/activitywatch-runtime/
+/build/aw-runtime/
+/electron/activitywatch/__pycache__/

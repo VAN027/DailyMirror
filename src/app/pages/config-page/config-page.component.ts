@@ -1,3 +1,5 @@
+import { AiSettingsComponent } from '../../features/dailymirror/ai-settings.component';
+import { ActivitySettingsComponent } from '../../features/dailymirror/activity-settings.component';
 import { NavigationSettingsComponent } from '../../features/dailymirror/navigation-settings.component';
 import {
   ChangeDetectionStrategy,
@@ -98,6 +100,8 @@ const TAB_ANIMATION_DURATION_MS = 200;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     NavigationSettingsComponent,
+    AiSettingsComponent,
+    ActivitySettingsComponent,
     ThemeSelectorComponent,
     ConfigSectionComponent,
     ConfigSoundFormComponent,

@@ -315,17 +315,39 @@ export const createWindow = async ({
     });
   });
 
-  // Deny unnecessary permissions (webcam, microphone, geolocation, etc.)
-  // The app only needs notifications for desktop reminders
+  // Allow audio capture only from the app main frame; keep camera access denied.
   const allowedPermissions = ['notifications'];
+  // Angular's relative base URL replaces index.html with its directory in file builds.
+  const isAppMediaUrl = (url: string): boolean =>
+    !!appLoadedUrl &&
+    (isAppOriginUrl(url, appLoadedUrl) ||
+      isAppOriginUrl(url, new URL('./', appLoadedUrl).href));
   mainWin.webContents.session.setPermissionRequestHandler(
-    (_webContents, permission, callback) => {
-      callback(allowedPermissions.includes(permission));
+    (webContents, permission, callback, details) => {
+      const voiceAllowed =
+        permission === 'media' &&
+        webContents === mainWin.webContents &&
+        details.isMainFrame &&
+        isAppMediaUrl(details.requestingUrl) &&
+        'mediaTypes' in details &&
+        !!details.mediaTypes?.length &&
+        details.mediaTypes.every((type) => type === 'audio');
+      callback(allowedPermissions.includes(permission) || voiceAllowed);
     },
   );
-  mainWin.webContents.session.setPermissionCheckHandler((_webContents, permission) => {
-    return allowedPermissions.includes(permission);
-  });
+  mainWin.webContents.session.setPermissionCheckHandler(
+    (webContents, permission, _origin, details) => {
+      return (
+        allowedPermissions.includes(permission) ||
+        (permission === 'media' &&
+          details.mediaType === 'audio' &&
+          webContents === mainWin.webContents &&
+          details.isMainFrame &&
+          !!details.requestingUrl &&
+          isAppMediaUrl(details.requestingUrl))
+      );
+    },
+  );
 
   mainWindowState.manage(mainWin);
 

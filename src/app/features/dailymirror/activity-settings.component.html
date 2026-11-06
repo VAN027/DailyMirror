@@ -1,0 +1,154 @@
+<collapsible
+  [title]="T.DM.ACTIVITY.TITLE | translate"
+  [isIconBefore]="true"
+  [isExpanded]="isExpanded()"
+>
+  <div class="form-wrapper">
+    <p>{{ T.DM.ACTIVITY.INTRO | translate }}</p>
+    @if (!recorder.available || (recorder.state() && !recorder.state()?.available)) {
+      <p>{{ T.DM.ACTIVITY.UNAVAILABLE | translate }}</p>
+    } @else {
+      <formly-field-mat-slide-toggle
+        [field]="{
+          formControl: enabled,
+          props: {
+            label:
+              (T.DM.ACTIVITY.ENABLE | translate) +
+              ' · ' +
+              (statusKey(recorder.state()?.status || 'off') | translate),
+            disabled: busy() || !recorder.state(),
+          },
+        }"
+        (changed)="save()"
+      />
+      @if (recorder.state(); as state) {
+        @if (state.enabled) {
+          <div class="section-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="busy()"
+              (click)="pause(!state.paused)"
+            >
+              {{
+                (state.paused ? T.DM.ACTIVITY.RESUME : T.DM.ACTIVITY.PAUSE) | translate
+              }}
+            </button>
+          </div>
+        }
+        <collapsible
+          class="activity-exclusions"
+          [title]="T.DM.ACTIVITY.EXCLUDED | translate"
+          [isExpanded]="false"
+        >
+          <span
+            actions
+            class="activity-status"
+            >{{
+              (state.excludedApps.length
+                ? T.DM.ACTIVITY.EXCLUDED_COUNT
+                : T.DM.ACTIVITY.NOT_SET
+              ) | translate: { count: state.excludedApps.length }
+            }}</span
+          >
+          <div class="activity-fields">
+            <p>{{ T.DM.ACTIVITY.EXCLUDED_HINT | translate }}</p>
+            <mat-form-field appearance="outline">
+              <mat-label>{{ T.DM.ACTIVITY.EXCLUDED | translate }}</mat-label>
+              <textarea
+                matInput
+                rows="3"
+                [(ngModel)]="excluded"
+                [disabled]="busy()"
+                placeholder="WeChat.exe&#10;1Password.exe"
+              ></textarea>
+            </mat-form-field>
+            <div class="section-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                [disabled]="busy()"
+                (click)="save(true)"
+              >
+                {{ T.G.SAVE | translate }}
+              </button>
+            </div>
+          </div>
+        </collapsible>
+        <collapsible
+          class="activity-data"
+          [title]="T.DM.ACTIVITY.DATA_MANAGEMENT | translate"
+          [isExpanded]="false"
+        >
+          <div class="activity-fields">
+            <p>{{ T.DM.ACTIVITY.DATA_HINT | translate }}</p>
+            <mat-form-field appearance="outline">
+              <mat-label>{{ T.DM.ACTIVITY.DATA_PATH | translate }}</mat-label>
+              <input
+                matInput
+                [value]="state.dataPath"
+                readonly
+              />
+            </mat-form-field>
+            <div class="section-actions">
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy()"
+                (click)="manage('directory')"
+              >
+                {{ T.DM.ACTIVITY.CHOOSE_DIRECTORY | translate }}
+              </button>
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy()"
+                (click)="manage('folder')"
+              >
+                {{ T.DM.ACTIVITY.OPEN_FOLDER | translate }}
+              </button>
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy()"
+                (click)="manage('export')"
+              >
+                {{ T.DM.ACTIVITY.EXPORT | translate }}
+              </button>
+            </div>
+            <p>{{ T.DM.ACTIVITY.DIRECTORY_HINT | translate }}</p>
+            @if (directoryChanged()) {
+              <p role="status">{{ T.DM.ACTIVITY.DIRECTORY_CHANGED | translate }}</p>
+            }
+            @if (directoryFailed()) {
+              <p role="alert">{{ T.DM.ACTIVITY.DIRECTORY_ERROR | translate }}</p>
+            }
+            <div class="section-actions">
+              <button
+                mat-button
+                color="warn"
+                type="button"
+                [disabled]="busy()"
+                (click)="manage('clear')"
+              >
+                {{ T.DM.ACTIVITY.CLEAR | translate }}
+              </button>
+            </div>
+          </div>
+        </collapsible>
+      }
+      @if (recorder.failed() || recorder.state()?.status === 'error') {
+        <p role="alert">{{ T.DM.ACTIVITY.ERROR | translate }}</p>
+      }
+    }
+    <div class="callout callout--info activity-privacy">
+      <div>
+        <p>
+          <strong>{{ T.DM.ACTIVITY.PRIVACY_SHORT | translate }}</strong>
+        </p>
+        <p>{{ T.DM.ACTIVITY.RECORDED_SCOPE | translate }}</p>
+      </div>
+    </div>
+  </div>
+</collapsible>

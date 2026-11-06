@@ -1,3 +1,4 @@
+import { FormlyAssistantAccessSettingsComponent } from './formly-assistant-access-settings/formly-assistant-access-settings.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MarkdownModule } from 'ngx-markdown';
@@ -56,6 +57,11 @@ import { FormlyDatePickerComponent } from './formly-date-picker/formly-date-pick
         { name: 'maxLength', message: '内容过长' },
       ],
       types: [
+        {
+          name: 'assistant-access-settings',
+          component: FormlyAssistantAccessSettingsComponent,
+          wrappers: [],
+        },
         { name: 'slider', component: FormlySliderComponent },
         { name: 'link', component: FormlyLinkWidgetComponent },
         { name: 'slide-toggle', component: FormlySlideToggleComponent },

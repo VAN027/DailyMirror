@@ -1,5 +1,13 @@
 import { RouterLink } from '@angular/router';
 import { AsyncPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { MatButtonToggle, MatButtonToggleGroup } from '@angular/material/button-toggle';
+import {
+  activityPeriod,
+  ActivityRangeDays,
+} from '../../features/dailymirror/activity-overview.util';
+import { getDbDateStr } from '../../util/get-db-date-str';
+import { ActivityTimelineComponent } from '../../features/dailymirror/activity-timeline.component';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -17,7 +25,7 @@ import { MatAnchor, MatButton, MatIconButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
-import { MatTab, MatTabGroup } from '@angular/material/tabs';
+import { MatTab, MatTabGroup, MatTabContent } from '@angular/material/tabs';
 import { MatTooltip } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -89,6 +97,10 @@ export const FINISH_DAY_FINAL_SYNC_TIMEOUT_MS = SYNC_WAIT_TIMEOUT_MS;
   styleUrls: ['./daily-summary.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    FormsModule,
+    MatButtonToggle,
+    MatButtonToggleGroup,
+    MatTabContent,
     RouterLink,
     MatAnchor,
     MatIcon,
@@ -107,6 +119,7 @@ export const FINISH_DAY_FINAL_SYNC_TIMEOUT_MS = SYNC_WAIT_TIMEOUT_MS;
     TasksByTagComponent,
     EvaluationSheetComponent,
     WorklogWeekComponent,
+    ActivityTimelineComponent,
     InlineMarkdownComponent,
     MatIconButton,
     SimpleCounterSummaryItemComponent,
@@ -137,23 +150,17 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   _onDestroy$ = new Subject<void>();
 
   readonly isIncludeYesterday: boolean;
-  selectedTabIndex: number = 0;
+  selectedTabIndex: number = IS_ELECTRON ? 0 : 1;
+  activityDays: ActivityRangeDays = 1;
+  readonly reviewRoute = this._activatedRoute.parent;
   isForToday: boolean = true;
 
   // TODO remove one?
   dayStr: string = this._dateService.todayStr();
+  reviewDateLabel = '';
 
   dayStr$: Observable<string> = this._activatedRoute.paramMap.pipe(
-    startWith({
-      params: { dayStr: this._dateService.todayStr() },
-    }),
-    map((s) => {
-      if (s && 'params' in s && s.params.dayStr) {
-        return s.params.dayStr;
-      } else {
-        return this._dateService.todayStr();
-      }
-    }),
+    map((params) => this._dayFromRoute(params.get('dayStr'))),
     shareReplayUntil(this._onDestroy$, 1),
   );
 
@@ -303,16 +310,18 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
     this._activatedRoute.paramMap
       .pipe(takeUntil(this._onDestroy$))
       .subscribe((params) => {
-        const dayStr = params.get('dayStr');
-        if (dayStr) {
-          this.isForToday = false;
-          this.dayStr = dayStr;
-        }
+        this.dayStr = this._dayFromRoute(params.get('dayStr'));
+        this.reviewDateLabel = new Intl.DateTimeFormat(
+          this._translateService.currentLang || undefined,
+          { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' },
+        ).format(new Date(`${this.dayStr}T12:00:00`));
+        this.isForToday = this.dayStr === this._dateService.todayStr();
       });
   }
 
   ngAfterViewInit(): void {
     if (
+      !this.isForToday ||
       this.configService.misc()?.isDisableAnimations ||
       this.configService.misc()?.isDisableCelebration
     ) {
@@ -446,6 +455,32 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
 
   onTabIndexChange(i: number): void {
     this.selectedTabIndex = i;
+  }
+  today(): string {
+    return this._dateService.todayStr();
+  }
+  selectDay(day: string): void {
+    if (this._dayFromRoute(day) !== day || day > this.today()) return;
+    void this._router.navigate(['daily-summary', day], {
+      relativeTo: this.reviewRoute,
+    });
+  }
+  moveDay(delta: number): void {
+    const date = new Date(`${this.dayStr}T12:00:00`);
+    date.setDate(date.getDate() + delta);
+    this.selectDay(getDbDateStr(date));
+  }
+  setActivityDays(days: number): void {
+    if (days === 1 || days === 7 || days === 30) this.activityDays = days;
+  }
+  private _dayFromRoute(day: string | null): string {
+    if (!day) return this.today();
+    try {
+      activityPeriod(day, 1, this._dateService.getStartOfNextDayDiffMs());
+      return day;
+    } catch {
+      return this.today();
+    }
   }
 
   updateDailySummaryTxt(txt?: string, isForceShow = false): void {

@@ -128,6 +128,23 @@ describe('CollapsibleComponent', () => {
 
     expect(nonGroupCollapsible.isExpanded).toBe(false);
   });
+  it('lets regular settings disclosures be focused and toggled with the keyboard', () => {
+    const header = headerElements[2];
+    expect(header.tabIndex).toBe(0);
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    header.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    header.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    fixture.detectChanges();
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+  });
+  it('does not toggle a header when a nested action handles Enter', () => {
+    const button = document.createElement('button');
+    headerElements[2].appendChild(button);
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(collapsibleInstances[2].isExpanded).toBeFalse();
+  });
 
   it('should not affect group collapsibles when Shift+Arrow on a non-group', () => {
     const nonGroupHeader = headerElements[2];

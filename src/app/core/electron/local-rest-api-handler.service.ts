@@ -1,3 +1,5 @@
+import { DataInitStateService } from '../data-init/data-init-state.service';
+import { LOCAL_REST_API_FEATURE_ROUTES } from './local-rest-api-feature-routes';
 import { Injectable, inject } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { firstValueFrom } from 'rxjs';
@@ -400,6 +402,9 @@ export class LocalRestApiHandlerService {
   private readonly _projectService = inject(ProjectService);
   private readonly _tagService = inject(TagService);
   private readonly _dateService = inject(DateService);
+  private readonly _dataInitState = inject(DataInitStateService);
+  private readonly _featureRoutes =
+    inject(LOCAL_REST_API_FEATURE_ROUTES, { optional: true }) ?? [];
   private readonly _featureBridge = inject(LOCAL_REST_API_FEATURE_BRIDGE);
   private readonly _store = inject(Store);
   private _isInitialized = false;
@@ -462,6 +467,12 @@ export class LocalRestApiHandlerService {
   private async _routeRequest(
     payload: LocalRestApiRequestPayload,
   ): Promise<LocalRestApiResponsePayload> {
+    // The renderer ready signal can precede hydration, particularly after reload.
+    await firstValueFrom(this._dataInitState.isAllDataLoadedInitially$);
+    for (const route of this._featureRoutes) {
+      const response = await route.handle(payload);
+      if (response) return response;
+    }
     const { method, path, requestId, body, query } = payload;
     const segments = path.split('/').filter(Boolean);
 

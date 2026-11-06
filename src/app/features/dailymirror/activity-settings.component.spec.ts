@@ -1,0 +1,111 @@
+import { signal } from '@angular/core';
+import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { FormlyModule } from '@ngx-formly/core';
+import { TranslateModule } from '@ngx-translate/core';
+import { ActivitySettingsComponent } from './activity-settings.component';
+import { ActivityRecordingService } from './activity-recording.service';
+import {
+  ActivityRecordingSettings,
+  ActivityRecordingState,
+} from '../../../../electron/shared-with-frontend/activity-recording.model';
+
+describe('ActivitySettingsComponent', () => {
+  let fixture: ComponentFixture<ActivitySettingsComponent>;
+  let component: ActivitySettingsComponent;
+  const initial: ActivityRecordingState = {
+    enabled: false,
+    paused: true,
+    excludedApps: [],
+    available: true,
+    status: 'off',
+    dataPath: 'original',
+  };
+  const state = signal<ActivityRecordingState>(initial);
+  let save: jasmine.Spy;
+  let choose: jasmine.Spy;
+  beforeEach(async () => {
+    state.set(initial);
+    save = jasmine
+      .createSpy()
+      .and.callFake(async (settings: ActivityRecordingSettings) =>
+        state.set({ ...state(), ...settings }),
+      );
+    choose = jasmine
+      .createSpy()
+      .and.callFake(async () =>
+        state.set({ ...state(), dataPath: 'selected', paused: true }),
+      );
+    TestBed.configureTestingModule({
+      imports: [
+        ActivitySettingsComponent,
+        FormlyModule.forRoot(),
+        TranslateModule.forRoot(),
+      ],
+      providers: [
+        provideNoopAnimations(),
+        {
+          provide: ActivityRecordingService,
+          useValue: {
+            available: true,
+            state,
+            failed: signal(false),
+            refresh: async () => {},
+            save,
+            chooseDirectory: choose,
+          },
+        },
+      ],
+    });
+    fixture = TestBed.createComponent(ActivitySettingsComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('isExpanded', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+  afterEach(() => fixture.destroy());
+  it('keeps exclusions and paths collapsed and only uses existing disclosure chevrons', () => {
+    expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.activity-data input')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('formly-field-mat-slide-toggle mat-icon'),
+    ).toBeNull();
+    fixture.nativeElement
+      .querySelector('.activity-exclusions .collapsible-header')
+      .click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('textarea')).not.toBeNull();
+  });
+  it('does not save unfinished exclusions when enabling and resumes a previously paused setup', async () => {
+    component.excluded = 'unfinished.exe';
+    component.enabled.setValue(true);
+    await component.save();
+    expect(save).toHaveBeenCalledWith({ enabled: true, paused: false, excludedApps: [] });
+  });
+  it('saves exclusions separately without resuming a paused recorder', async () => {
+    component.excluded = 'private.exe\n\n other.exe ';
+    await component.save(true);
+    expect(save).toHaveBeenCalledWith({
+      enabled: false,
+      paused: true,
+      excludedApps: ['private.exe', 'other.exe'],
+    });
+  });
+  it('shows completion only when the directory changed', async () => {
+    await component.manage('directory');
+    expect(component.directoryChanged()).toBeTrue();
+    expect(component.busy()).toBeFalse();
+    choose.and.resolveTo();
+    await component.manage('directory');
+    expect(component.directoryChanged()).toBeFalse();
+  });
+  it('shows a directory-specific error and keeps the original path on failure', async () => {
+    choose.and.rejectWith(new Error('ACTIVITY_DIRECTORY_OCCUPIED'));
+    await component.manage('directory');
+    expect(component.directoryFailed()).toBeTrue();
+    expect(component.directoryChanged()).toBeFalse();
+    expect(state().dataPath).toBe('original');
+    expect(component.busy()).toBeFalse();
+  });
+});

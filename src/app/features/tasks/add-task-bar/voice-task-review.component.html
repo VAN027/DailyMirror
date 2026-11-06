@@ -1,0 +1,192 @@
+<section
+  class="voice-review"
+  [attr.aria-busy]="busy()"
+>
+  <header class="review-header">
+    <div>
+      <h2>{{ T.DM.AI.REVIEW_TITLE | translate }}</h2>
+      <p>{{ T.DM.AI.REVIEW_HINT | translate: { count: rows().length } }}</p>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      [attr.aria-label]="T.G.CLOSE | translate"
+      (click)="cancelReview.emit()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+  <div class="draft-list">
+    @for (row of rows(); track row.id) {
+      <mat-card appearance="outlined">
+        <div class="draft-card">
+          <mat-checkbox
+            color="primary"
+            [checked]="row.selected"
+            [disabled]="busy() || !!row.createdId"
+            [attr.aria-label]="row.title"
+            (change)="selected.emit({ id: row.id, selected: $event.checked })"
+          />
+          <div class="draft-body">
+            <textarea
+              class="draft-title"
+              cdkTextareaAutosize
+              cdkAutosizeMinRows="1"
+              cdkAutosizeMaxRows="4"
+              rows="1"
+              [ngModel]="row.title"
+              (ngModelChange)="titleChanged.emit({ id: row.id, title: $event })"
+              [disabled]="busy() || !!row.createdId"
+              [attr.aria-label]="T.F.TASK.ADD_TASK_BAR.PLACEHOLDER_CREATE | translate"
+            ></textarea>
+            <div class="draft-meta">
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy() || !!row.createdId"
+                (click)="action.emit({ id: row.id, type: 'date' })"
+              >
+                <mat-icon>{{ row.state.time ? 'schedule' : 'event' }}</mat-icon
+                >{{ dateLabel(row.state.date) }} {{ row.state.time }}
+              </button>
+              @if (row.state.deadlineDate) {
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="busy() || !!row.createdId"
+                  (click)="action.emit({ id: row.id, type: 'deadline' })"
+                >
+                  <mat-icon>flag</mat-icon>{{ T.DM.AI.DEADLINE | translate }}
+                  {{ dateLabel(row.state.deadlineDate) }} {{ row.state.deadlineTime }}
+                </button>
+              }
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy() || !!row.createdId"
+                (click)="action.emit({ id: row.id, type: 'advanced' })"
+              >
+                <mat-icon>inbox</mat-icon>{{ row.project }}
+              </button>
+            </div>
+            @if (row.createdId) {
+              <p class="draft-status">{{ T.DM.AI.CREATED | translate }}</p>
+            }
+            @if (row.needsTime) {
+              <div class="draft-notice">
+                <span>{{ T.DM.AI.TIME_SHORT | translate }}</span
+                ><button
+                  mat-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="action.emit({ id: row.id, type: 'date' })"
+                >
+                  {{ T.DM.AI.PICK_TIME | translate }}</button
+                ><button
+                  mat-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="action.emit({ id: row.id, type: 'noTime' })"
+                >
+                  {{ T.DM.AI.NO_TIME | translate }}
+                </button>
+              </div>
+            }
+            @if (row.needsReview) {
+              <div class="draft-notice">
+                <span>{{ T.DM.AI.CHECK_SHORT | translate }}</span
+                ><button
+                  mat-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="action.emit({ id: row.id, type: 'reviewed' })"
+                >
+                  {{ T.DM.AI.REVIEWED | translate }}
+                </button>
+              </div>
+            }
+          </div>
+          <button
+            mat-icon-button
+            type="button"
+            [disabled]="busy() || !!row.createdId"
+            [matMenuTriggerFor]="more"
+            [attr.aria-label]="T.DM.MORE | translate"
+          >
+            <mat-icon>more_vert</mat-icon>
+          </button>
+          <mat-menu #more="matMenu">
+            <button
+              mat-menu-item
+              (click)="action.emit({ id: row.id, type: 'advanced' })"
+            >
+              {{ T.DM.AI.MORE_OPTIONS | translate }}
+            </button>
+            <button
+              mat-menu-item
+              (click)="action.emit({ id: row.id, type: 'deadline' })"
+            >
+              {{ T.DM.AI.DEADLINE | translate }}
+            </button>
+            <button
+              mat-menu-item
+              (click)="action.emit({ id: row.id, type: 'split' })"
+            >
+              {{ T.DM.AI.SPLIT_SHORT | translate }}
+            </button>
+            <button
+              mat-menu-item
+              (click)="action.emit({ id: row.id, type: 'remove' })"
+            >
+              {{ T.G.DELETE | translate }}
+            </button>
+          </mat-menu>
+        </div>
+      </mat-card>
+    }
+  </div>
+  <ng-content />
+  <div class="source-row">
+    <collapsible
+      [title]="T.DM.AI.ORIGINAL | translate"
+      [isIconBefore]="true"
+      [isExpanded]="false"
+      ><p class="source-text">{{ original() }}</p></collapsible
+    ><button
+      mat-button
+      type="button"
+      [disabled]="busy() || reorganizeDisabled()"
+      (click)="retry.emit()"
+    >
+      {{ T.DM.AI.REORGANIZE | translate }}
+    </button>
+  </div>
+  <footer class="review-footer">
+    <button
+      mat-button
+      type="button"
+      [disabled]="busy()"
+      (click)="rerecord.emit()"
+    >
+      <mat-icon>mic</mat-icon>{{ T.DM.AI.RERECORD | translate }}</button
+    ><span class="footer-spacer"></span
+    ><button
+      mat-button
+      type="button"
+      (click)="cancelReview.emit()"
+    >
+      {{ T.G.CANCEL | translate }}</button
+    ><button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="busy() || !selectedCount()"
+      (click)="submitTasks.emit()"
+    >
+      {{ T.DM.AI.ADD_COUNT | translate: { count: selectedCount() } }}
+    </button>
+  </footer>
+  @if (busy()) {
+    <p role="status">{{ T.DM.AI.ORGANIZING | translate }}</p>
+  }
+</section>

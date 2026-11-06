@@ -72,6 +72,10 @@ export const MISC_SETTINGS_FORM_CFG: ConfigFormSection<MiscConfig> = {
               hide: (fCfg: FormlyFieldConfig) => !fCfg.model.isLocalRestApiEnabled,
             },
           },
+          {
+            type: 'assistant-access-settings',
+            templateOptions: { label: T.GCF.MISC.IS_ASSISTANT_ACCESS_ENABLED },
+          },
         ]
       : []) as LimitedFormlyFieldConfig<MiscConfig>[]),
     // Hidden on channels that self-update (store/snap builds); the value still

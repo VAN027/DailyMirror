@@ -1,0 +1,278 @@
+<div class="activity-overview">
+  @if (unavailable()) {
+    <p>{{ T.DM.ACTIVITY.UNAVAILABLE | translate }}</p>
+  } @else {
+    <div class="activity-metrics">
+      <section class="activity-card">
+        <p>{{ T.DM.ACTIVITY.FOREGROUND | translate }}</p>
+        <strong>{{ loading() || failed() ? '—' : duration(summary().total) }}</strong>
+      </section>
+      <section class="activity-card">
+        <p>{{ T.DM.ACTIVITY.ACTIVE | translate }}</p>
+        <strong>{{ loading() || failed() ? '—' : duration(summary().active) }}</strong>
+      </section>
+      <section class="activity-card">
+        <p>{{ T.DM.ACTIVITY.AFK | translate }}</p>
+        <strong>{{ loading() || failed() ? '—' : duration(summary().afk) }}</strong>
+      </section>
+    </div>
+    <div class="activity-caption">
+      <span
+        >{{
+          T.DM.ACTIVITY.UNKNOWN_TOTAL | translate: { time: duration(summary().unknown) }
+        }}
+        ·
+        {{
+          T.DM.ACTIVITY.TASK_TIME_NOTE | translate: { time: duration(taskTime()) }
+        }}</span
+      >
+      <button
+        mat-button
+        type="button"
+        [disabled]="loading()"
+        (click)="load()"
+      >
+        {{ T.DM.ACTIVITY.REFRESH | translate }}
+      </button>
+    </div>
+    <p class="activity-period">
+      {{ period().start | date: 'yyyy-MM-dd HH:mm' }} –
+      {{ period().end | date: 'yyyy-MM-dd HH:mm' }}
+    </p>
+    @if (loading()) {
+      <p role="status">{{ T.DM.ACTIVITY.LOADING | translate }}</p>
+    }
+    @if (failed()) {
+      <p role="alert">{{ T.DM.ACTIVITY.ERROR | translate }}</p>
+    }
+    @if (truncated()) {
+      <p role="alert">{{ T.DM.ACTIVITY.TRUNCATED | translate }}</p>
+    }
+    @if (!loading() && !failed() && !summary().apps.length) {
+      <p class="activity-card">{{ T.DM.ACTIVITY.EMPTY | translate }}</p>
+    }
+    @if (summary().apps.length && !failed()) {
+      <div class="activity-charts">
+        <section
+          class="activity-card"
+          [attr.aria-label]="T.DM.ACTIVITY.APP_DISTRIBUTION | translate"
+        >
+          <h3>{{ T.DM.ACTIVITY.APP_DISTRIBUTION | translate }}</h3>
+          <div role="list">
+            @for (app of visibleApps(); track app.app) {
+              <div
+                class="activity-app"
+                role="listitem"
+              >
+                <span>{{ app.app }}</span>
+                <div
+                  class="activity-bar"
+                  aria-hidden="true"
+                >
+                  <span
+                    [style.width.%]="(app.duration / apps()[0].duration) * 100"
+                    [style.background]="app.color"
+                  ></span>
+                </div>
+                <span>{{ duration(app.duration) }}</span>
+              </div>
+            }
+          </div>
+          @if (apps().length > 6) {
+            <button
+              mat-button
+              type="button"
+              (click)="showAllApps.set(!showAllApps())"
+            >
+              {{
+                (showAllApps() ? T.DM.ACTIVITY.SHOW_LESS : T.DM.ACTIVITY.SHOW_ALL)
+                  | translate
+              }}
+            </button>
+          }
+        </section>
+        <section
+          class="activity-card"
+          [attr.aria-label]="T.DM.ACTIVITY.DISTRIBUTION | translate"
+        >
+          <h3>
+            {{ (days() === 1 ? T.DM.ACTIVITY.HOURLY : T.DM.ACTIVITY.DAILY) | translate }}
+          </h3>
+          <lazy-chart
+            type="bar"
+            [datasets]="chart().datasets"
+            [labels]="chart().labels"
+            [options]="chartOptions()"
+            [showShare]="false"
+            height="260px"
+          />
+        </section>
+      </div>
+      <section class="activity-card activity-timeline">
+        <h3>{{ T.DM.ACTIVITY.TIMELINE | translate }} · {{ day() }}</h3>
+        <p>{{ T.DM.ACTIVITY.SELECT_SEGMENT | translate }}</p>
+        @if (daySlices().length) {
+          <div
+            class="activity-track"
+            [attr.aria-label]="T.DM.ACTIVITY.TIMELINE | translate"
+          >
+            @for (slice of daySlices(); track slice.id) {
+              <button
+                type="button"
+                class="activity-segment"
+                [class.selected]="slice.id === selected()?.id"
+                [disabled]="saving()"
+                [style.left.%]="slice.left"
+                [style.width.%]="slice.width"
+                [style.background]="slice.color"
+                [attr.tabindex]="slice.id === selected()?.id ? 0 : -1"
+                [attr.aria-pressed]="slice.id === selected()?.id"
+                [attr.aria-label]="
+                  (slice.start | date: 'HH:mm') +
+                  '–' +
+                  (slice.end | date: 'HH:mm') +
+                  ' ' +
+                  slice.app +
+                  ' ' +
+                  duration(slice.end - slice.start)
+                "
+                (click)="selectSlice(slice)"
+                (keydown.arrowRight)="stepSelection(1, $event)"
+                (keydown.arrowLeft)="stepSelection(-1, $event)"
+              ></button>
+            }
+          </div>
+          <div
+            class="activity-axis"
+            aria-hidden="true"
+          >
+            @for (tick of ticks(); track tick) {
+              <span>{{ tick | date: 'HH:mm' }}</span>
+            }
+          </div>
+          <div class="activity-legend">
+            @for (app of apps(); track app.app) {
+              <span
+                ><i
+                  [style.background]="app.color"
+                  aria-hidden="true"
+                ></i
+                >{{ app.app }}</span
+              >
+            }
+            <span
+              ><i
+                class="activity-gap"
+                aria-hidden="true"
+              ></i
+              >{{ T.DM.ACTIVITY.NO_RECORD | translate }}</span
+            >
+          </div>
+          @if (selected(); as slice) {
+            <div class="activity-entry">
+              <div class="activity-heading">
+                <strong
+                  >{{ slice.start | date: 'HH:mm' }}–{{ slice.end | date: 'HH:mm' }}　{{
+                    slice.app
+                  }}　{{ duration(slice.end - slice.start) }}</strong
+                >
+                <span>{{
+                  (slice.afk === true
+                    ? T.DM.ACTIVITY.AFK
+                    : slice.afk === false
+                      ? T.DM.ACTIVITY.ACTIVE
+                      : T.DM.ACTIVITY.UNKNOWN
+                  ) | translate
+                }}</span>
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="saving()"
+                  (click)="edit(slice)"
+                >
+                  {{ T.DM.ACTIVITY.ANNOTATE | translate }}
+                </button>
+              </div>
+              @if (slice.annotation?.taskId) {
+                <p>
+                  {{ T.DM.ACTIVITY.LINKED | translate }}
+                  {{
+                    taskMap().get(slice.annotation!.taskId!) ||
+                      (T.DM.ACTIVITY.MISSING_TASK | translate)
+                  }}
+                </p>
+              }
+              @if (slice.annotation?.note) {
+                <p class="activity-note">{{ slice.annotation!.note }}</p>
+              }
+              @if (editing() === slice.id) {
+                <div class="activity-editor">
+                  <mat-form-field appearance="outline"
+                    ><mat-label>{{ T.DM.ACTIVITY.TASK | translate }}</mat-label
+                    ><mat-select [(ngModel)]="taskId"
+                      ><mat-option [value]="null">{{
+                        T.DM.ACTIVITY.NO_TASK | translate
+                      }}</mat-option>
+                      @for (task of tasks(); track task.id) {
+                        <mat-option [value]="task.id">{{ task.title }}</mat-option>
+                      }
+                    </mat-select></mat-form-field
+                  >
+                  <mat-form-field appearance="outline"
+                    ><mat-label>{{ T.DM.ACTIVITY.NOTE | translate }}</mat-label
+                    ><textarea
+                      matInput
+                      rows="2"
+                      maxlength="2000"
+                      [(ngModel)]="note"
+                    ></textarea>
+                  </mat-form-field>
+                </div>
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  [disabled]="saving()"
+                  (click)="save(slice)"
+                >
+                  {{ T.G.SAVE | translate }}
+                </button>
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="saving()"
+                  (click)="editing.set('')"
+                >
+                  {{ T.G.CANCEL | translate }}
+                </button>
+              }
+            </div>
+            <div class="activity-selection-actions">
+              <button
+                mat-button
+                type="button"
+                [disabled]="saving() || selected()?.id === daySlices()[0].id"
+                (click)="stepSelection(-1)"
+              >
+                {{ T.DM.ACTIVITY.PREVIOUS_SEGMENT | translate }}
+              </button>
+              <button
+                mat-button
+                type="button"
+                [disabled]="
+                  saving() || selected()?.id === daySlices()[daySlices().length - 1].id
+                "
+                (click)="stepSelection(1)"
+              >
+                {{ T.DM.ACTIVITY.NEXT_SEGMENT | translate }}
+              </button>
+            </div>
+          }
+        } @else {
+          <p>{{ T.DM.ACTIVITY.EMPTY_DAY | translate }}</p>
+        }
+      </section>
+    }
+    <p class="activity-period">{{ T.DM.ACTIVITY.EVIDENCE | translate }}</p>
+  }
+</div>

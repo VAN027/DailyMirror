@@ -1,3 +1,8 @@
+import { once } from 'events';
+import { initAssistantAccess, isAssistantAccessEnabled } from './mcp/assistant-access';
+import { handleMcpHttpRequest, McpHttpDeps } from './mcp/mcp-http';
+import { RendererTimeoutError } from './mcp/mcp-tools';
+import { ASSISTANT_ACCESS_PATH } from './shared-with-frontend/assistant-access.model';
 import { app, ipcMain } from 'electron';
 import { log, warn } from 'electron-log/main';
 import { createServer, IncomingMessage, Server, ServerResponse } from 'http';
@@ -44,6 +49,7 @@ let isEnabled = false;
 // apart so a later recovery can tell "the user wants this on" from "it is on".
 let isEnabledDesired = false;
 let isListening = false;
+let listenError: 'PORT_IN_USE' | 'PERMISSION_DENIED' | 'UNKNOWN' | undefined;
 const pendingRequests = new Map<
   string,
   {
@@ -423,6 +429,7 @@ const getQueryObject = (url: URL): Record<string, string | string[]> => {
 
 const forwardRequestToRenderer = async (
   payload: LocalRestApiRequestPayload,
+  timeoutMs = LOCAL_REST_API_TIMEOUT_MS,
 ): Promise<LocalRestApiResponsePayload> => {
   const mainWindow = getWin();
 
@@ -430,7 +437,7 @@ const forwardRequestToRenderer = async (
     const timeout = setTimeout(() => {
       pendingRequests.delete(payload.requestId);
       reject(new Error('Renderer request timed out'));
-    }, LOCAL_REST_API_TIMEOUT_MS);
+    }, timeoutMs);
 
     pendingRequests.set(payload.requestId, {
       resolve,
@@ -481,10 +488,59 @@ const getForcedDevToken = (): string => {
   return generatedForcedDevToken;
 };
 
+const mcpDeps: McpHttpDeps = {
+  isAllowedHost: (host) => !!host && ALLOWED_HOSTS.has(host),
+  isAtConcurrencyLimit: () =>
+    pendingRequests.size >= LOCAL_REST_API_MAX_CONCURRENT_REQUESTS,
+  parseBearerToken: (header) => parseBearerToken(header),
+  serverVersion: app.getVersion(),
+  forward: async (request) => {
+    if (!getIsAppReady()) {
+      return {
+        status: 503,
+        body: { ok: false, error: { code: 'APP_NOT_READY', message: '' } },
+      };
+    }
+    try {
+      const response = await forwardRequestToRenderer(
+        {
+          requestId: randomUUID(),
+          method: request.method,
+          path: request.path,
+          query: request.query ?? {},
+          body: request.body,
+          ...(request.source ? { source: request.source } : {}),
+        },
+        request.timeoutMs,
+      );
+      return { status: response.status, body: response.body };
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Renderer request timed out') {
+        throw new RendererTimeoutError();
+      }
+      throw error;
+    }
+  },
+};
+
 const handleHttpRequest = async (
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> => {
+  let requestUrl: URL;
+  try {
+    requestUrl = new URL(req.url ?? '/', `http://${LOCAL_REST_API_HOST}`);
+  } catch {
+    writeJson(res, 400, {
+      ok: false,
+      error: { code: 'INVALID_URL', message: 'Invalid request target' },
+    });
+    return;
+  }
+  if (requestUrl.pathname === ASSISTANT_ACCESS_PATH) {
+    await handleMcpHttpRequest(req, res, mcpDeps);
+    return;
+  }
   // Reject everything while disabled. server.close() stops accepting new
   // sockets, but an in-flight keep-alive connection could still be served
   // during the close window; this makes the off switch immediate.
@@ -540,7 +596,6 @@ const handleHttpRequest = async (
     return;
   }
 
-  const requestUrl = new URL(req.url ?? '/', `http://${LOCAL_REST_API_HOST}`);
   const method = req.method ?? 'GET';
 
   if (method === 'GET' && requestUrl.pathname === '/health') {
@@ -607,6 +662,13 @@ const handleHttpRequest = async (
     return;
   }
 
+  if (!isEnabled) {
+    writeJson(res, 503, {
+      ok: false,
+      error: { code: 'API_DISABLED', message: 'Local REST API is disabled' },
+    });
+    return;
+  }
   try {
     const rendererResponse = await forwardRequestToRenderer({
       requestId: randomUUID(),
@@ -662,11 +724,25 @@ export const initLocalRestApi = (): void => {
   });
 
   server = createServer((req, res) => {
-    void handleHttpRequest(req, res);
+    handleHttpRequest(req, res).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      warn('[local-rest-api] Request handler failed', code ?? 'UNKNOWN');
+      if (req.destroyed || res.headersSent) return;
+      writeJson(res, 500, {
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Internal error' },
+      });
+    });
   });
 
   server.on('error', (error: NodeJS.ErrnoException) => {
     isListening = false;
+    listenError =
+      error.code === 'EADDRINUSE'
+        ? 'PORT_IN_USE'
+        : ['EPERM', 'EACCES'].includes(error.code || '')
+          ? 'PERMISSION_DENIED'
+          : 'UNKNOWN';
     if (error.code === 'EADDRINUSE') {
       warn(
         `[local-rest-api] Port ${LOCAL_REST_API_PORT} is in use — API could not start. ` +
@@ -675,6 +751,28 @@ export const initLocalRestApi = (): void => {
       return;
     }
     warn('[local-rest-api] Server error', error);
+  });
+
+  initAssistantAccess({
+    onListenerNeedChanged: async () => {
+      if (isEnabled || isAssistantAccessEnabled()) startServer();
+      else stopServer();
+      if (
+        server &&
+        !isListening &&
+        !listenError &&
+        (isEnabled || isAssistantAccessEnabled())
+      ) {
+        await Promise.race([
+          once(server, 'listening').catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+        ]);
+      }
+    },
+    getListenerStatus: () => ({
+      isListening,
+      ...(listenError ? { error: listenError } : {}),
+    }),
   });
 
   if (isForceEnabledForDev()) {
@@ -690,6 +788,7 @@ const startServer = (): void => {
     return;
   }
 
+  listenError = undefined;
   server.listen(LOCAL_REST_API_PORT, LOCAL_REST_API_HOST, () => {
     isListening = true;
     log(
@@ -716,7 +815,7 @@ const startServerIfDesired = (): void => {
 };
 
 const stopServer = (): void => {
-  if (!server || !isListening) {
+  if (!server || !isListening || isAssistantAccessEnabled()) {
     return;
   }
 
@@ -740,8 +839,12 @@ const stopServer = (): void => {
 };
 
 export const updateLocalRestApiConfig = (cfg: GlobalConfigState): void => {
+  applyLocalRestApiEnabled(!!cfg.misc.isLocalRestApiEnabled);
+};
+
+export const applyLocalRestApiEnabled = (enabled: boolean): void => {
   const isForcedForDev = isForceEnabledForDev();
-  const nextEnabled = isForcedForDev || !!cfg.misc.isLocalRestApiEnabled;
+  const nextEnabled = isForcedForDev || enabled;
   isEnabledDesired = nextEnabled;
   // Ensure a token exists whenever the server is (about to be) serving, so
   // enabling the API never starts an unreachable server with no credential.

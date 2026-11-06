@@ -131,10 +131,14 @@ const installMocks = (ctx) => {
       };
     }
 
+    if (request === './mcp/assistant-access') {
+      return { initAssistantAccess: () => {}, isAssistantAccessEnabled: () => false };
+    }
     if (request === 'electron') {
       return {
         app: {
           getPath: () => ctx.userDataDir,
+          getVersion: () => 'test',
         },
         ipcMain: {
           on: (eventName, handler) => {

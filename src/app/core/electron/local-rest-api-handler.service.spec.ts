@@ -1,6 +1,7 @@
+import { DataInitStateService } from '../data-init/data-init-state.service';
 import { TestBed } from '@angular/core/testing';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { LocalRestApiHandlerService } from './local-rest-api-handler.service';
 import { TaskService } from '../../features/tasks/task.service';
 import { TaskArchiveService } from '../../features/archive/task-archive.service';
@@ -226,6 +227,10 @@ describe('LocalRestApiHandlerService', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        {
+          provide: DataInitStateService,
+          useValue: { isAllDataLoadedInitially$: of(true) },
+        },
         LocalRestApiHandlerService,
         { provide: TaskService, useValue: taskServiceMock },
         { provide: TaskArchiveService, useValue: taskArchiveServiceMock },
@@ -244,6 +249,25 @@ describe('LocalRestApiHandlerService', () => {
 
   afterEach(() => {
     delete (window as any).ea;
+  });
+
+  it('waits for initial task hydration before answering a status request', async () => {
+    service.init();
+    const loaded = new Subject<boolean>();
+    Object.defineProperty(
+      TestBed.inject(DataInitStateService),
+      'isAllDataLoadedInitially$',
+      { value: loaded },
+    );
+    const response = sendRequestAndWait(createRequest('GET', '/status'));
+    let answered = false;
+    void response.then(() => {
+      answered = true;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBeFalse();
+    loaded.next(true);
+    expect((await response).status).toBe(200);
   });
 
   describe('initialization', () => {
@@ -948,8 +972,6 @@ describe('LocalRestApiHandlerService', () => {
           TaskSharedActions.setDeadline({
             taskId: 'new-task-id',
             deadlineDay: '2026-05-12',
-            autoPlanToday: '2026-05-12',
-            autoPlanStartOfNextDayDiffMs: 0,
             isSkipSnack: true,
           }),
         );
@@ -1236,8 +1258,6 @@ describe('LocalRestApiHandlerService', () => {
             TaskSharedActions.setDeadline({
               taskId: 'new-subtask-id',
               deadlineWithTime: 1_778_582_400_000,
-              autoPlanToday: '2026-05-12',
-              autoPlanStartOfNextDayDiffMs: 0,
               isSkipSnack: true,
             }),
           );
@@ -1554,8 +1574,6 @@ describe('LocalRestApiHandlerService', () => {
           TaskSharedActions.setDeadline({
             taskId: 'task-1',
             deadlineDay: '2026-05-12',
-            autoPlanToday: '2026-05-12',
-            autoPlanStartOfNextDayDiffMs: 0,
             isSkipSnack: true,
           }),
         );
@@ -1578,8 +1596,6 @@ describe('LocalRestApiHandlerService', () => {
           TaskSharedActions.setDeadline({
             taskId: 'task-1',
             deadlineWithTime: 1_778_582_400_000,
-            autoPlanToday: '2026-05-12',
-            autoPlanStartOfNextDayDiffMs: 0,
             isSkipSnack: true,
           }),
         );
