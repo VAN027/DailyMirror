@@ -35,6 +35,24 @@
     @if (selectedTabIndex === 0) {
       <mat-button-toggle-group
         [hideSingleSelectionIndicator]="true"
+        [value]="reviewRange"
+        (change)="reviewRange = $event.value"
+        [attr.aria-label]="T.DM.ACTIVITY.RANGE | translate"
+      >
+        <mat-button-toggle value="day">{{
+          T.DM.WORK_REVIEW.TODAY | translate
+        }}</mat-button-toggle>
+        <mat-button-toggle value="week">{{
+          T.DM.WORK_REVIEW.WEEK | translate
+        }}</mat-button-toggle>
+        <mat-button-toggle value="lastWeek">{{
+          T.DM.WORK_REVIEW.LAST_WEEK | translate
+        }}</mat-button-toggle>
+      </mat-button-toggle-group>
+    }
+    @if (selectedTabIndex === 1) {
+      <mat-button-toggle-group
+        [hideSingleSelectionIndicator]="true"
         [value]="activityDays"
         (change)="setActivityDays($event.value)"
         [attr.aria-label]="T.DM.ACTIVITY.RANGE | translate"
@@ -64,26 +82,60 @@
       >{{ T.DM.ACTIVITY.SETTINGS | translate }}</a
     >
   </div>
-  <mat-tab-group
-    mat-align-tabs="start"
-    [mat-stretch-tabs]="false"
-    (selectedIndexChange)="onTabIndexChange($event)"
-    [selectedIndex]="selectedTabIndex"
-    class="tabs"
-    dynamicHeight
-  >
-    <mat-tab [label]="T.DM.ACTIVITY.OVERVIEW | translate"
-      ><ng-template matTabContent
-        ><section class="activity-overview-wrapper">
-          <dm-activity-timeline
-            [day]="dayStr"
-            [days]="activityDays"
-            [taskTime]="(timeWorked$ | async) || 0"
-          /></section></ng-template
-    ></mat-tab>
-    <mat-tab [label]="'1. ' + (T.PDS.REVIEW_TASKS | translate)">
+  <div class="review-navigation">
+    <nav
+      mat-tab-nav-bar
+      [tabPanel]="reviewPanel"
+      [mat-stretch-tabs]="false"
+    >
+      <a
+        mat-tab-link
+        [active]="selectedTabIndex === 0"
+        (click)="onTabIndexChange(0)"
+        >{{ T.DM.WORK_REVIEW.TAB | translate }}</a
+      >
+      <a
+        mat-tab-link
+        [active]="selectedTabIndex === 1"
+        (click)="onTabIndexChange(1)"
+        >{{ T.DM.ACTIVITY.OVERVIEW | translate }}</a
+      >
+    </nav>
+    <mat-form-field subscriptSizing="dynamic">
+      <mat-label>{{ T.DM.WORK_REVIEW.ORIGINAL | translate }}</mat-label>
+      <mat-select
+        [value]="selectedTabIndex >= 2 ? selectedTabIndex : null"
+        (selectionChange)="onTabIndexChange($event.value)"
+      >
+        <mat-option [value]="2">{{ T.PDS.REVIEW_TASKS | translate }}</mat-option>
+        @if (!(configService.evaluation$ | async)?.isHideEvaluationSheet) {
+          <mat-option [value]="3">{{ T.PDS.EVALUATE_DAY | translate }}</mat-option>
+        }
+        @if (isForToday) {
+          <mat-option [value]="4">{{ T.PDS.PLAN_TOMORROW | translate }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+  <mat-tab-nav-panel #reviewPanel>
+    @if (selectedTabIndex === 0) {
+      <dm-work-review
+        [day]="dayStr"
+        [range]="reviewRange"
+      />
+    }
+    @if (selectedTabIndex === 1) {
+      <section class="activity-overview-wrapper">
+        <dm-activity-timeline
+          [day]="dayStr"
+          [days]="activityDays"
+          [taskTime]="(timeWorked$ | async) || 0"
+        />
+      </section>
+    }
+    @if (selectedTabIndex === 2) {
       <h1 class="done-headline">
-        <!-- `isDisableCelebration` gates the confetti only (see ngAfterViewInit). The
+        <!-- The Finish Day navigation and animation settings gate confetti only. The
     headline is static text, not an attention-grabbing loop, so it stays for
     today's summary regardless of that opt-out. -->
         @if (isForToday) {
@@ -271,10 +323,10 @@
           <mat-spinner style="margin: auto"></mat-spinner>
         }
       </section>
-    </mat-tab>
+    }
 
     @if (!(configService.evaluation$ | async)?.isHideEvaluationSheet) {
-      <mat-tab [label]="'2. ' + (T.PDS.EVALUATE_DAY | translate)">
+      @if (selectedTabIndex === 3) {
         <section
           class="tab-inner"
           style="max-width: 600px"
@@ -284,45 +336,42 @@
             [timeWorkedToday]="timeWorked$ | async"
           ></evaluation-sheet>
         </section>
-      </mat-tab>
+      }
     }
     @if (isForToday) {
-      <mat-tab
-        [label]="
-          ((configService.evaluation$ | async)?.isHideEvaluationSheet ? '2. ' : '3. ') +
-          (T.PDS.PLAN_TOMORROW | translate)
-        "
-      >
+      @if (selectedTabIndex === 4) {
         <section class="tab-inner">
           <plan-tasks-tomorrow></plan-tasks-tomorrow>
         </section>
-      </mat-tab>
+      }
     }
-  </mat-tab-group>
+  </mat-tab-nav-panel>
 
-  <section class="daily-summary-actions">
-    <div class="bottom-buttons">
-      @if (isForToday) {
-        <button
-          (click)="finishDay()"
-          [matTooltip]="T.PDS.SAVE_AND_GO_HOME_TOOLTIP | translate"
-          color="primary"
-          mat-flat-button
-        >
-          <mat-icon>wb_sunny</mat-icon>
-          {{ T.PDS.SAVE_AND_GO_HOME | translate }}
-        </button>
-      }
-      @if (!isForToday) {
-        <button
-          (click)="finishDay()"
-          color="primary"
-          mat-flat-button
-        >
-          <mat-icon>wb_sunny</mat-icon>
-          {{ T.PDS.CLEAR_ALL_CONTINUE | translate }}
-        </button>
-      }
-    </div>
-  </section>
+  @if (selectedTabIndex >= 2) {
+    <section class="daily-summary-actions">
+      <div class="bottom-buttons">
+        @if (isForToday) {
+          <button
+            (click)="finishDay()"
+            [matTooltip]="T.PDS.SAVE_AND_GO_HOME_TOOLTIP | translate"
+            color="primary"
+            mat-flat-button
+          >
+            <mat-icon>wb_sunny</mat-icon>
+            {{ T.PDS.SAVE_AND_GO_HOME | translate }}
+          </button>
+        }
+        @if (!isForToday) {
+          <button
+            (click)="finishDay()"
+            color="primary"
+            mat-flat-button
+          >
+            <mat-icon>wb_sunny</mat-icon>
+            {{ T.PDS.CLEAR_ALL_CONTINUE | translate }}
+          </button>
+        }
+      </div>
+    </section>
+  }
 </div>

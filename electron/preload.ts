@@ -14,6 +14,10 @@ import {
   AssistantAccessState,
 } from './shared-with-frontend/assistant-access.model';
 import { VoiceResult } from './shared-with-frontend/voice.model';
+import {
+  WorkReviewRequest,
+  WorkReviewResult,
+} from './shared-with-frontend/work-review.model';
 import { ipcRenderer, webFrame, contextBridge, webUtils } from 'electron';
 import { ElectronAPI } from './electronAPI.d';
 import { WindowsStartupState } from './shared-with-frontend/windows-startup.model';
@@ -100,6 +104,8 @@ const ea: ElectronAPI = {
   testAiConnection: () => _invoke(IPC.AI_CONNECTION_TEST) as Promise<AiTestResult>,
   organizeVoice: (request: AiVoiceRequest) =>
     _invoke(IPC.AI_ORGANIZE_VOICE, request) as Promise<AiVoiceResult>,
+  generateWorkReview: (request: WorkReviewRequest) =>
+    _invoke(IPC.AI_WORK_REVIEW, request) as Promise<WorkReviewResult>,
   cancelVoiceOrganization: (id: string) =>
     _invoke(IPC.AI_CANCEL_VOICE, id) as Promise<void>,
   getAssistantAccessState: () =>

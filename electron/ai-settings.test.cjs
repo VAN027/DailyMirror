@@ -138,6 +138,73 @@ test('disabled AI never calls a provider', async () => {
   assert.deepEqual(await ai.organizeVoice(input()), { status: 'disabled' });
   assert.equal(requests.length, 0);
 });
+
+const reviewInput = () => ({
+  id: 'review-test',
+  start: '2026-11-06',
+  end: '2026-11-06',
+  language: 'zh',
+  sources: [
+    {
+      id: 'task:1',
+      day: '2026-11-06',
+      kind: 'completed',
+      text: '提交周报',
+      project: '日常',
+      minutes: 20,
+    },
+  ],
+});
+const reviewDraft = () => ({
+  intro: '完成周报',
+  completed: [{ text: '提交周报', sourceIds: ['task:1'] }],
+  progress: [],
+  pending: [],
+  suggestion: null,
+});
+test('work reviews are opt-in and use the existing encrypted provider settings', async () => {
+  assert.equal((await ai.generateWorkReview(reviewInput())).status, 'disabled');
+  assert.equal(requests.length, 0);
+  configure();
+  fetcher = async () => completion(reviewDraft());
+  assert.deepEqual(await ai.generateWorkReview(reviewInput()), {
+    status: 'ok',
+    draft: reviewDraft(),
+  });
+  const body = JSON.parse(requests[0][1].body);
+  assert.equal(body.model, 'test-model');
+  assert.equal(JSON.parse(body.messages[1].content).sources[0].text, '提交周报');
+  const extra = reviewInput();
+  extra.sources[0].windowTitle = 'must remain local';
+  requests = [];
+  await ai.generateWorkReview(extra);
+  assert.equal(
+    JSON.parse(requests[0][1].body).messages[1].content.includes('must remain local'),
+    false,
+  );
+});
+test('work reviews reject fabricated sources and unsupported completion claims', async () => {
+  configure();
+  const draft = reviewDraft();
+  draft.completed[0].sourceIds = ['fabricated'];
+  fetcher = async () => completion(draft);
+  assert.equal((await ai.generateWorkReview(reviewInput())).error, 'INVALID_RESULT');
+  fetcher = async () => completion(reviewDraft());
+  const input = reviewInput();
+  input.sources[0].kind = 'progress';
+  assert.equal((await ai.generateWorkReview(input)).error, 'INVALID_RESULT');
+});
+test('work reviews validate bounds, dates and IPC sender', async () => {
+  configure();
+  const input = reviewInput();
+  input.sources[0].day = '2026-11-07';
+  assert.equal((await ai.generateWorkReview(input)).error, 'CONFIG');
+  assert.equal(requests.length, 0);
+  await assert.rejects(
+    handlers.get('AI_WORK_REVIEW')({ sender: {}, senderFrame: {} }, reviewInput()),
+    /Invalid AI settings sender/,
+  );
+});
 test('organizes through a compatible endpoint and sends no tools', async () => {
   configure();
   assert.deepEqual(await ai.organizeVoice(input()), { status: 'ok', draft });

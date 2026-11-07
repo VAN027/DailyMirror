@@ -25,7 +25,11 @@ import { MatAnchor, MatButton, MatIconButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
-import { MatTab, MatTabGroup, MatTabContent } from '@angular/material/tabs';
+import { MatTabNav, MatTabLink, MatTabNavPanel } from '@angular/material/tabs';
+import { MatFormField, MatLabel } from '@angular/material/form-field';
+import { MatSelect, MatOption } from '@angular/material/select';
+import { WorkReviewComponent } from '../../features/dailymirror/work-review.component';
+import { ReviewRange } from '../../features/dailymirror/work-review.util';
 import { MatTooltip } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -100,13 +104,18 @@ export const FINISH_DAY_FINAL_SYNC_TIMEOUT_MS = SYNC_WAIT_TIMEOUT_MS;
     FormsModule,
     MatButtonToggle,
     MatButtonToggleGroup,
-    MatTabContent,
+    MatTabNav,
+    MatTabLink,
+    MatTabNavPanel,
+    MatFormField,
+    MatLabel,
+    MatSelect,
+    MatOption,
+    WorkReviewComponent,
     RouterLink,
     MatAnchor,
     MatIcon,
     InlineInputComponent,
-    MatTabGroup,
-    MatTab,
     MatProgressSpinner,
     PlanTasksTomorrowComponent,
     MatButton,
@@ -150,7 +159,8 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   _onDestroy$ = new Subject<void>();
 
   readonly isIncludeYesterday: boolean;
-  selectedTabIndex: number = IS_ELECTRON ? 0 : 1;
+  selectedTabIndex = 0;
+  reviewRange: ReviewRange = 'day';
   activityDays: ActivityRangeDays = 1;
   readonly reviewRoute = this._activatedRoute.parent;
   isForToday: boolean = true;
@@ -276,6 +286,8 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
 
   private _startCelebrationTimeout?: number;
   private _celebrationIntervalId?: number;
+  private readonly _isFinishDayNavigation =
+    this._router.getCurrentNavigation()?.extras.info === 'finish-day';
 
   constructor() {
     this._taskService.setSelectedId(null);
@@ -321,6 +333,7 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
 
   ngAfterViewInit(): void {
     if (
+      !this._isFinishDayNavigation ||
       !this.isForToday ||
       this.configService.misc()?.isDisableAnimations ||
       this.configService.misc()?.isDisableCelebration

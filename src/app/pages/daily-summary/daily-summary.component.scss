@@ -28,6 +28,19 @@ $summary-point-inner-margin: var(--s);
 .review-toolbar-space {
   flex: 1;
 }
+.review-navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0 var(--s);
+}
+.review-navigation nav {
+  flex: 1;
+}
+.review-navigation mat-form-field {
+  width: 180px;
+}
 .activity-overview-wrapper {
   padding: var(--s2) var(--s);
   margin: auto;

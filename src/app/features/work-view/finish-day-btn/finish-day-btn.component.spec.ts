@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { TranslateModule } from '@ngx-translate/core';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { provideRouter, RouterLink } from '@angular/router';
 import { MatButton } from '@angular/material/button';
 import { FinishDayBtnComponent } from './finish-day-btn.component';
 
@@ -35,6 +35,14 @@ describe('FinishDayBtnComponent', () => {
   it('renders an outlined button while there are no done tasks', () => {
     expect(appearance()).toBe('outlined');
     expect(btnEl().classList).toContain('mat-unthemed');
+  });
+
+  it('marks only the finish-day navigation with transient celebration intent', () => {
+    const link = fixture.debugElement
+      .query(By.directive(RouterLink))
+      .injector.get(RouterLink);
+    expect(link.info).toBe('finish-day');
+    expect(link.state).toBeUndefined();
   });
 
   it('renders a filled primary button once there are done tasks', () => {

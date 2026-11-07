@@ -1,0 +1,303 @@
+<section
+  class="work-review"
+  [attr.aria-busy]="loading() || busy()"
+>
+  @if (loading()) {
+    <p role="status">{{ T.DM.WORK_REVIEW.LOADING | translate }}</p>
+  }
+  @if (failed()) {
+    <button
+      mat-button
+      (click)="load()"
+    >
+      {{ T.DM.ACTIVITY.REFRESH | translate }}
+    </button>
+  }
+  @if (review(); as current) {
+    <article class="review-sheet">
+      <header class="review-heading">
+        <div>
+          <h1>
+            {{
+              (range() === 'day'
+                ? T.DM.WORK_REVIEW.DAY_TITLE
+                : T.DM.WORK_REVIEW.WEEK_TITLE
+              ) | translate
+            }}
+          </h1>
+          <p class="muted">
+            {{ current.start }}
+            @if (current.end !== current.start) {
+              — {{ current.end }}
+            }
+            ·
+            {{
+              (current.confirmed ? T.DM.WORK_REVIEW.CONFIRMED : T.DM.WORK_REVIEW.DRAFT)
+                | translate
+            }}
+          </p>
+        </div>
+        <div class="review-actions">
+          <button
+            mat-button
+            [disabled]="busy() || saving()"
+            (click)="editing.set(!editing())"
+          >
+            {{ (editing() ? T.G.COMPLETE : T.G.EDIT) | translate }}
+          </button>
+          <button
+            mat-button
+            [disabled]="busy() || saving() || !available"
+            (click)="generate()"
+          >
+            {{ T.DM.WORK_REVIEW.GENERATE | translate }}
+          </button>
+        </div>
+      </header>
+      @if (!available) {
+        <p class="muted">{{ T.DM.WORK_REVIEW.DESKTOP_ONLY | translate }}</p>
+      }
+      <p class="muted">
+        <a
+          routerLink="/config"
+          [queryParams]="{ section: 'ai' }"
+          >{{ T.DM.AI.TITLE | translate }}</a
+        >
+        · {{ T.DM.WORK_REVIEW.PRIVACY | translate }}
+      </p>
+      @if (busy()) {
+        <p role="status">{{ T.DM.WORK_REVIEW.GENERATING | translate }}</p>
+        <button
+          mat-button
+          (click)="cancel()"
+        >
+          {{ T.G.CANCEL | translate }}
+        </button>
+      }
+      @if (editing()) {
+        <mat-form-field
+          ><mat-label>{{ T.DM.WORK_REVIEW.INTRO | translate }}</mat-label
+          ><textarea
+            matInput
+            maxlength="2000"
+            [ngModel]="current.draft.intro"
+            (ngModelChange)="updateIntro($event)"
+          ></textarea>
+        </mat-form-field>
+      } @else if (current.draft.intro) {
+        <p>{{ current.draft.intro }}</p>
+      }
+      @for (section of sections; track section.key) {
+        <section class="review-section">
+          <h2>{{ section.label | translate }}</h2>
+          @for (item of current.draft[section.key]; track $index; let i = $index) {
+            @if (editing()) {
+              <mat-form-field
+                ><mat-label>{{ section.label | translate }}</mat-label
+                ><textarea
+                  matInput
+                  maxlength="2000"
+                  [ngModel]="item.text"
+                  (ngModelChange)="updateItem(section.key, i, $event)"
+                ></textarea>
+              </mat-form-field>
+            } @else {
+              <p class="review-row">{{ item.text }}</p>
+            }
+          } @empty {
+            <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
+          }
+        </section>
+      }
+      <collapsible
+        [title]="T.DM.WORK_REVIEW.EVIDENCE | translate"
+        [isIconBefore]="true"
+      >
+        <div class="evidence">
+          @for (source of evidence(); track source.id) {
+            <p>
+              <strong>{{ source.day }} · {{ source.project }}</strong
+              ><br />{{ source.text }}
+              @if (source.minutes) {
+                <span class="muted">
+                  · {{ source.minutes }} {{ T.DM.WORK_REVIEW.MINUTES | translate }}</span
+                >
+              }
+            </p>
+          } @empty {
+            <p>{{ T.DM.WORK_REVIEW.EMPTY | translate }}</p>
+          }
+        </div>
+      </collapsible>
+      <section class="review-section">
+        <header class="review-heading">
+          <h2>{{ T.DM.WORK_REVIEW.NOTES | translate }}</h2>
+          @if (!addingNote()) {
+            <button
+              mat-stroked-button
+              [disabled]="busy() || saving()"
+              (click)="startNote()"
+            >
+              {{ T.DM.WORK_REVIEW.ADD_NOTE | translate }}
+            </button>
+          }
+        </header>
+        @for (note of notes(); track note.id) {
+          <p class="review-row">
+            {{ note.day }} {{ note.start }}
+            @if (note.end) {
+              — {{ note.end }}
+            }
+            · {{ note.text }}
+          </p>
+        }
+        @if (addingNote()) {
+          <form
+            class="review-note"
+            (ngSubmit)="saveNote()"
+          >
+            <h3>{{ T.DM.WORK_REVIEW.NOTE_TITLE | translate }}</h3>
+            <mat-form-field
+              ><mat-label>{{ T.DM.WORK_REVIEW.NOTE_TEXT | translate }}</mat-label
+              ><textarea
+                matInput
+                name="note"
+                [(ngModel)]="noteText"
+                required
+                maxlength="4000"
+                rows="3"
+              ></textarea>
+            </mat-form-field>
+            <div class="review-fields">
+              <mat-form-field
+                ><mat-label>{{ T.DM.WORK_REVIEW.DATE | translate }}</mat-label
+                ><input
+                  matInput
+                  type="date"
+                  name="date"
+                  [(ngModel)]="noteDay"
+                  [min]="current.start"
+                  [max]="current.end < today() ? current.end : today()"
+                  required
+              /></mat-form-field>
+              <mat-form-field
+                ><mat-label>{{ T.DM.WORK_REVIEW.START | translate }}</mat-label
+                ><input
+                  matInput
+                  type="time"
+                  name="start"
+                  [(ngModel)]="noteStart"
+              /></mat-form-field>
+              <mat-form-field
+                ><mat-label>{{ T.DM.WORK_REVIEW.END | translate }}</mat-label
+                ><input
+                  matInput
+                  type="time"
+                  name="end"
+                  [(ngModel)]="noteEnd"
+              /></mat-form-field>
+              <mat-form-field
+                ><mat-label>{{ T.DM.WORK_REVIEW.PROJECT | translate }}</mat-label
+                ><mat-select
+                  name="project"
+                  [(ngModel)]="noteProject"
+                  ><mat-option value="">—</mat-option>
+                  @for (project of projects.list(); track project.id) {
+                    <mat-option [value]="project.title">{{ project.title }}</mat-option>
+                  }
+                </mat-select></mat-form-field
+              >
+            </div>
+            @if (noteStart && noteEnd && noteEnd <= noteStart) {
+              <p role="alert">{{ T.DM.WORK_REVIEW.TIME_ERROR | translate }}</p>
+            }
+            <p class="muted">{{ T.DM.WORK_REVIEW.NOTE_HINT | translate }}</p>
+            <div class="review-actions">
+              <voice-task-button
+                [transcribeOnly]="true"
+                [disabled]="saving()"
+                (recognized)="appendVoice($event)"
+              />
+              <span class="review-spacer"></span>
+              <button
+                mat-button
+                type="button"
+                [disabled]="saving()"
+                (click)="addingNote.set(false)"
+              >
+                {{ T.G.CANCEL | translate }}
+              </button>
+              <button
+                mat-stroked-button
+                type="submit"
+                [disabled]="
+                  saving() ||
+                  !noteText.trim() ||
+                  !!(noteStart && noteEnd && noteEnd <= noteStart)
+                "
+              >
+                {{ T.DM.WORK_REVIEW.SAVE_NOTE | translate }}
+              </button>
+            </div>
+          </form>
+        }
+      </section>
+      @if (current.draft.suggestion; as suggestion) {
+        <section class="suggestion">
+          <h2>
+            {{
+              (range() === 'day' ? T.DM.WORK_REVIEW.TOMORROW : T.DM.WORK_REVIEW.NEXT_WEEK)
+                | translate
+            }}
+          </h2>
+          <p>{{ suggestion.text }}</p>
+          <p class="muted">{{ T.DM.WORK_REVIEW.SUGGESTION_HINT | translate }}</p>
+          <button
+            mat-stroked-button
+            [disabled]="!!current.suggestionTaskId || saving() || busy()"
+            (click)="acceptSuggestion(suggestion)"
+          >
+            {{
+              (current.suggestionTaskId
+                ? T.DM.WORK_REVIEW.ADDED
+                : T.DM.WORK_REVIEW.ACCEPT
+              ) | translate
+            }}
+          </button>
+        </section>
+      }
+      <footer class="review-actions review-footer">
+        <span class="muted">{{ T.DM.WORK_REVIEW.LOCAL | translate }}</span
+        ><span class="review-spacer"></span>
+        <button
+          mat-button
+          (click)="export()"
+        >
+          {{ T.DM.WORK_REVIEW.EXPORT | translate }}
+        </button>
+        <button
+          mat-button
+          (click)="copy()"
+        >
+          {{ T.DM.WORK_REVIEW.COPY | translate }}
+        </button>
+        <button
+          mat-flat-button
+          color="primary"
+          [disabled]="loading() || busy() || saving() || addingNote()"
+          (click)="persist(true)"
+        >
+          {{ T.DM.WORK_REVIEW.SAVE | translate }}
+        </button>
+      </footer>
+    </article>
+    @if (range() !== 'day') {
+      <p class="muted">
+        {{ T.DM.WORK_REVIEW.COVERAGE | translate: { count: confirmedDays() } }}
+      </p>
+    }
+  }
+  @if (status()) {
+    <p role="status">{{ status() | translate }}</p>
+  }
+</section>

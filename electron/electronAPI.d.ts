@@ -12,6 +12,10 @@ import {
   AssistantAccessState,
 } from './shared-with-frontend/assistant-access.model';
 import { VoiceResult } from './shared-with-frontend/voice.model';
+import {
+  WorkReviewRequest,
+  WorkReviewResult,
+} from './shared-with-frontend/work-review.model';
 // This file is pulled into the frontend TS program (via src/app/core/window-ea.d.ts).
 // That program sets `types: []`, so it has no ambient Node globals of its own and
 // relied on the now-removed `import { IpcRendererEvent } from 'electron'` here to
@@ -302,6 +306,7 @@ export interface ElectronAPI {
   saveAiSettings(settings: AiSettingsUpdate): Promise<AiSettingsState>;
   testAiConnection(): Promise<AiTestResult>;
   organizeVoice(request: AiVoiceRequest): Promise<AiVoiceResult>;
+  generateWorkReview(request: WorkReviewRequest): Promise<WorkReviewResult>;
   cancelVoiceOrganization(id: string): Promise<void>;
   getAssistantAccessState(): Promise<AssistantAccessState>;
   setAssistantAccessEnabled(isEnabled: boolean): Promise<AssistantAccessState>;

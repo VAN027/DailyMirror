@@ -7,7 +7,9 @@ const net = require('node:net');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const profile = fs.mkdtempSync(path.join(root, '.tmp/activity-overview-ui-'));
+const fromSource = process.env.DM_ACTIVITY_TEST_SOURCE === '1';
 const executable =
+  (fromSource && path.join(root, 'node_modules/electron/dist/electron.exe')) ||
   process.env.DM_ACTIVITY_TEST_EXE ||
   path.resolve(
     root,
@@ -43,10 +45,12 @@ const event = (start, minutes, data) => ({
       });
     });
     server = cp.spawn(
-      path.join(
-        path.dirname(executable),
-        'resources/activitywatch/aw-runtime/aw-runtime.exe',
-      ),
+      fromSource
+        ? path.join(root, 'build/activitywatch-runtime/aw-runtime/aw-runtime.exe')
+        : path.join(
+            path.dirname(executable),
+            'resources/activitywatch/aw-runtime/aw-runtime.exe',
+          ),
       ['server', '--host', '127.0.0.1', '--port', String(port)],
       {
         env: { ...process.env, DAILYMIRROR_ACTIVITY_ROOT: activityRoot },
@@ -122,7 +126,7 @@ const event = (start, minutes, data) => ({
     delete env.ELECTRON_RUN_AS_NODE;
     desktop = await _electron.launch({
       executablePath: executable,
-      args: [`--user-data-dir=${profile}`],
+      args: [...(fromSource ? [root] : []), `--user-data-dir=${profile}`],
       env,
       timeout: 60000,
     });
@@ -132,6 +136,7 @@ const event = (start, minutes, data) => ({
     await page.evaluate((day) => {
       location.hash = `#/tag/TODAY/daily-summary/${day}`;
     }, day);
+    await page.getByRole('tab', { name: '活动概览', exact: true }).click();
     const overview = page.locator('dm-activity-timeline');
     await expect(overview.locator('.activity-app')).toHaveCount(4, { timeout: 30000 });
     const hint = page.getByRole('button', { name: '关闭提示', exact: true });
@@ -214,20 +219,26 @@ const event = (start, minutes, data) => ({
     await page.getByRole('button', { name: '后一天', exact: true }).click();
     await expect(page.locator('.review-date input')).toHaveValue(day);
     await expect(overview.locator('.activity-app')).toHaveCount(4);
-    await page.getByRole('tab', { name: '1. 检查', exact: true }).click();
+    await page.getByRole('combobox', { name: '原有复盘', exact: true }).click();
+    await page.getByRole('option', { name: '检查', exact: true }).click();
     await expect(page.locator('.daily-summary-summary')).toBeVisible();
-    await page.getByRole('tab', { name: '2. 评估', exact: true }).click();
+    await page.getByRole('combobox', { name: '原有复盘', exact: true }).click();
+    await page.getByRole('option', { name: '评估', exact: true }).click();
     await expect(page.locator('evaluation-sheet')).toBeVisible();
     await page.getByRole('link', { name: '历史记录', exact: true }).click();
     await expect(page).toHaveURL(/\/tag\/TODAY\/history$/);
     await page.evaluate(() => {
       location.hash = '#/tag/TODAY/daily-summary';
     });
-    await expect(page.getByRole('tab', { name: '3. 计划', exact: true })).toBeVisible();
+    await expect(page.locator('daily-summary')).toHaveCount(1);
+    await page.getByRole('combobox', { name: '原有复盘', exact: true }).click();
+    await expect(page.getByRole('option', { name: '计划', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.locator('daily-summary')).toHaveCount(1);
     await page.evaluate((day) => {
       location.hash = `#/tag/TODAY/daily-summary/${day}`;
     }, day);
+    await expect(page.locator('daily-summary')).toHaveCount(1);
     await expect(page.locator('.review-date input')).toHaveValue(day);
     await expect(page.locator('daily-summary')).toHaveCount(1);
     await page.getByRole('tab', { name: '活动概览', exact: true }).click();

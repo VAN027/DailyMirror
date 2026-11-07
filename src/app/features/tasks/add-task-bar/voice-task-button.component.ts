@@ -77,6 +77,7 @@ export class VoiceTaskButtonComponent implements OnDestroy {
   readonly available = IS_ELECTRON && !!window.ea?.transcribeVoice;
   readonly recognized = output<string>();
   readonly disabled = input(false);
+  readonly transcribeOnly = input(false);
   readonly organized = output<OrganizedVoiceTask>();
   readonly transcribed = output<string>();
   readonly today = input<() => string>(() => '');
@@ -175,6 +176,10 @@ export class VoiceTaskButtonComponent implements OnDestroy {
     context: VoiceTaskContext,
   ): Promise<void> {
     this.canRetry.set(false);
+    if (this.transcribeOnly()) {
+      this.recognized.emit(text);
+      return;
+    }
     if (!window.ea?.organizeVoice) {
       this.recognized.emit(text);
       return;

@@ -134,6 +134,27 @@ describe('DailySummaryComponent', () => {
   });
 
   describe('finishDay()', () => {
+    for (const scenario of [
+      { clicked: false, today: true, disabled: false, expected: false },
+      { clicked: true, today: true, disabled: false, expected: true },
+      { clicked: true, today: false, disabled: false, expected: false },
+      { clicked: true, today: true, disabled: true, expected: false },
+    ]) {
+      it(`celebrates only an explicit finish-day visit: ${JSON.stringify(scenario)}`, fakeAsync(() => {
+        const celebrate = jasmine.createSpy('celebrate');
+        const receiver = {
+          _isFinishDayNavigation: scenario.clicked,
+          isForToday: scenario.today,
+          configService: { misc: () => ({ isDisableCelebration: scenario.disabled }) },
+          tasksWorkedOnOrDoneOrRepeatableFlat$: of([createTask({ id: 'done' })]),
+          _onDestroy$: new Subject<void>(),
+          _celebrate: celebrate,
+        } as unknown as DailySummaryComponent;
+        DailySummaryComponent.prototype.ngAfterViewInit.call(receiver);
+        tick(301);
+        expect(celebrate.calls.count()).toBe(scenario.expected ? 1 : 0);
+      }));
+    }
     it('should wait for sync to complete before archiving tasks', async () => {
       const syncDone$ = new Subject<void>();
       const callOrder: string[] = [];

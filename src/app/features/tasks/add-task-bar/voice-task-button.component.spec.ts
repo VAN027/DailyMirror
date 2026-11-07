@@ -47,6 +47,22 @@ describe('VoiceTaskButtonComponent recording lifecycle', () => {
     for (let i = 0; i < 15; i++)
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
   };
+  it('transcription-only mode does not call task AI or rewrite work records', async () => {
+    const fixture = TestBed.createComponent(VoiceTaskButtonComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('transcribeOnly', true);
+    const organize = jasmine.createSpy();
+    (window as unknown as { ea: unknown }).ea = {
+      transcribeVoice: async () => ({ text: '下午协助客户排查问题' }),
+      organizeVoice: organize,
+    };
+    const recognized = jasmine.createSpy();
+    component.recognized.subscribe(recognized);
+    await finishRecording();
+    await settle();
+    expect(recognized).toHaveBeenCalledWith('下午协助客户排查问题');
+    expect(organize).not.toHaveBeenCalled();
+  });
   it('cancels organization and ignores a late result', async () => {
     let finish!: (value: unknown) => void;
     const cancel = jasmine.createSpy().and.resolveTo();
