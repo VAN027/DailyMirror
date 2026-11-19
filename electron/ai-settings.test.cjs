@@ -402,3 +402,34 @@ test('requires confirmation of afternoon seven rather than silently accepting it
   assert.equal(result.draft.needsTimeConfirmation, true);
   assert.equal(result.draft.requestedReminder, true);
 });
+
+test('work reviews accept up to the requested number of suggestions and a wording preference', async () => {
+  configure();
+  const item = { text: '继续提交周报', sourceIds: ['task:1'] };
+  fetcher = async () =>
+    completion({ ...reviewDraft(), suggestion: undefined, suggestions: [item, item] });
+  const result = await ai.generateWorkReview({
+    ...reviewInput(),
+    maxSuggestions: 2,
+    style: '每条以动词开头',
+  });
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.draft.suggestions, [item, item]);
+  assert.deepEqual(result.draft.suggestion, item);
+  const body = JSON.parse(requests[requests.length - 1][1].body);
+  assert.match(body.messages[0].content, /每条以动词开头/);
+  fetcher = async () =>
+    completion({
+      ...reviewDraft(),
+      suggestion: undefined,
+      suggestions: [item, item, item],
+    });
+  assert.equal(
+    (await ai.generateWorkReview({ ...reviewInput(), maxSuggestions: 2 })).error,
+    'INVALID_RESULT',
+  );
+  assert.equal(
+    (await ai.generateWorkReview({ ...reviewInput(), maxSuggestions: 4 })).error,
+    'CONFIG',
+  );
+});

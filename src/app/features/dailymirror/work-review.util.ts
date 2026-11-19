@@ -6,7 +6,12 @@ import { Task } from '../tasks/task.model';
 import { activityPeriod } from './activity-overview.util';
 import { getDbDateStr } from '../../util/get-db-date-str';
 
-export type ReviewRange = 'day' | 'week' | 'lastWeek';
+export type ReviewRange = 'day' | 'week' | 'lastWeek' | 'month' | 'lastMonth';
+export type ReviewKind = 'day' | 'week' | 'month';
+export const reviewKind = (range: ReviewRange): ReviewKind =>
+  range === 'day' ? 'day' : range === 'week' || range === 'lastWeek' ? 'week' : 'month';
+export const reviewKey = (range: ReviewRange, start: string): string =>
+  `${reviewKind(range)}:${start}`;
 export interface ReviewNote {
   id: string;
   day: string;
@@ -24,6 +29,8 @@ export interface SavedWorkReview {
   confirmed: boolean;
   updated: number;
   suggestionTaskId?: string;
+  /** Suggestion texts the user confirmed as tasks; only these appear in copied reports. */
+  acceptedSuggestions?: string[];
 }
 
 export const reviewPeriod = (
@@ -32,12 +39,32 @@ export const reviewPeriod = (
 ): { start: string; end: string } => {
   if (range === 'day') return { start: day, end: day };
   const date = new Date(`${day}T12:00:00`);
+  if (range === 'month' || range === 'lastMonth') {
+    const first = new Date(
+      date.getFullYear(),
+      date.getMonth() - (range === 'lastMonth' ? 1 : 0),
+      1,
+      12,
+    );
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0, 12);
+    return { start: getDbDateStr(first), end: getDbDateStr(last) };
+  }
   date.setDate(
     date.getDate() - ((date.getDay() + 6) % 7) - (range === 'lastWeek' ? 7 : 0),
   );
   const start = getDbDateStr(date);
   date.setDate(date.getDate() + 6);
   return { start, end: getDbDateStr(date) };
+};
+
+export const periodDays = (start: string, end: string): string[] => {
+  const days: string[] = [];
+  const date = new Date(`${start}T12:00:00`);
+  for (let day = start; day <= end && days.length < 62; day = getDbDateStr(date)) {
+    days.push(day);
+    date.setDate(date.getDate() + 1);
+  }
+  return days;
 };
 
 export const reviewTaskSources = (

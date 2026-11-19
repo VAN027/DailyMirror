@@ -17,14 +17,7 @@
     <article class="review-sheet">
       <header class="review-heading">
         <div>
-          <h1>
-            {{
-              (range() === 'day'
-                ? T.DM.WORK_REVIEW.DAY_TITLE
-                : T.DM.WORK_REVIEW.WEEK_TITLE
-              ) | translate
-            }}
-          </h1>
+          <h1>{{ title() | translate }}</h1>
           <p class="muted">
             {{ current.start }}
             @if (current.end !== current.start) {
@@ -38,6 +31,23 @@
           </p>
         </div>
         <div class="review-actions">
+          <mat-form-field
+            class="review-template"
+            subscriptSizing="dynamic"
+          >
+            <mat-label>{{ R.TEMPLATE | translate }}</mat-label>
+            <mat-select
+              [value]="template().id"
+              (selectionChange)="selectTemplate($event)"
+            >
+              @for (item of kindTemplates(); track item.id) {
+                <mat-option [value]="item.id">{{ item.name | translate }}</mat-option>
+              }
+              <mat-option [value]="MANAGE_TEMPLATES">{{
+                R.MANAGE | translate
+              }}</mat-option>
+            </mat-select>
+          </mat-form-field>
           <button
             mat-button
             [disabled]="busy() || saving()"
@@ -87,25 +97,181 @@
       } @else if (current.draft.intro) {
         <p>{{ current.draft.intro }}</p>
       }
-      @for (section of sections; track section.key) {
+      @if (facts(); as fact) {
+        <p class="review-facts muted">
+          <span>{{ R.FACT_COMPLETED | translate: { count: fact.completed } }}</span>
+          <span>{{ R.FACT_PROGRESS | translate: { count: fact.progress } }}</span>
+          @if (fact.minutes) {
+            <span>{{ R.FACT_TIME | translate: { time: duration(fact.minutes) } }}</span>
+          }
+          @if (fact.notes) {
+            <span>{{ R.FACT_NOTES | translate: { count: fact.notes } }}</span>
+          }
+        </p>
+      }
+      @if (kind() === 'week') {
         <section class="review-section">
-          <h2>{{ section.label | translate }}</h2>
-          @for (item of current.draft[section.key]; track $index; let i = $index) {
-            @if (editing()) {
+          <h2>
+            {{ R.DAILY_LINES | translate }}
+            <span class="review-source muted">{{ R.DAILY_LINES_HINT | translate }}</span>
+          </h2>
+          <div class="review-days">
+            @for (entry of weekDays(); track entry.day) {
+              <button
+                type="button"
+                class="review-day"
+                [class.is-off]="entry.state === 'none' || entry.state === 'future'"
+                [disabled]="entry.state === 'future'"
+                (click)="openPeriod.emit({ day: entry.day, range: 'day' })"
+              >
+                <strong
+                  >{{ entry.weekday }}
+                  <span class="muted">{{ entry.day.slice(5) }}</span></strong
+                >
+                @if (entry.state !== 'future') {
+                  <span
+                    class="review-day-state"
+                    [class.is-auto]="entry.state !== 'confirmed'"
+                    >{{ dayStateLabel(entry.state) | translate }}</span
+                  >
+                }
+                <span class="review-day-text">{{ entry.text }}</span>
+              </button>
+            }
+          </div>
+        </section>
+      }
+      @if (kind() === 'month') {
+        <section class="review-section">
+          <div
+            class="review-coverage"
+            role="img"
+            [attr.aria-label]="R.COVERAGE_LABEL | translate"
+          >
+            @for (entry of monthDays(); track entry.day) {
+              <i
+                [class]="'is-' + entry.state"
+                [title]="entry.day"
+              ></i>
+            }
+          </div>
+          <p class="review-legend muted">
+            <span><i class="is-confirmed"></i>{{ R.LEGEND_CONFIRMED | translate }}</span>
+            <span><i class="is-auto"></i>{{ R.LEGEND_AUTO | translate }}</span>
+            <span><i class="is-none"></i>{{ R.LEGEND_NONE | translate }}</span>
+          </p>
+          @if (projectTime().length) {
+            <h2>{{ R.TIME_BY_PROJECT | translate }}</h2>
+            @for (entry of projectTime(); track entry.project) {
+              <div class="review-bar">
+                <span>{{ entry.project || (R.NO_PROJECT | translate) }}</span>
+                <span class="review-bar-track"
+                  ><span
+                    class="review-bar-fill"
+                    [style.width.%]="entry.percent"
+                  ></span
+                ></span>
+                <span class="muted"
+                  >{{ duration(entry.minutes) }} · {{ entry.percent }}%</span
+                >
+              </div>
+            }
+          }
+        </section>
+      }
+      @for (view of sectionView(); track view.section.id) {
+        <section class="review-section">
+          <h2>
+            {{ view.section.title | translate }}
+            <span class="review-source muted">{{
+              sourceLabel(view.section.source) | translate
+            }}</span>
+          </h2>
+          @if (editing() && view.editKey) {
+            @for (item of current.draft[view.editKey!]; track $index; let i = $index) {
               <mat-form-field
-                ><mat-label>{{ section.label | translate }}</mat-label
+                ><mat-label>{{ view.section.title | translate }}</mat-label
                 ><textarea
                   matInput
                   maxlength="2000"
                   [ngModel]="item.text"
-                  (ngModelChange)="updateItem(section.key, i, $event)"
+                  (ngModelChange)="updateItem(view.editKey!, i, $event)"
                 ></textarea>
               </mat-form-field>
-            } @else {
-              <p class="review-row">{{ item.text }}</p>
+            } @empty {
+              <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
             }
-          } @empty {
-            <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
+          } @else if (view.groups) {
+            @for (group of view.groups; track group.project) {
+              <h3 class="review-project">
+                {{ group.project || (R.NO_PROJECT | translate) }} ·
+                {{ R.COUNT | translate: { count: group.lines.length } }}
+                @if (group.minutes) {
+                  · {{ duration(group.minutes) }}
+                }
+              </h3>
+              @for (line of group.lines; track $index) {
+                <p class="review-row">
+                  <span class="review-row-text">{{ line.text }}</span>
+                  @if (template().showMinutes && line.minutes) {
+                    <span class="muted">{{ duration(line.minutes) }}</span>
+                  }
+                </p>
+              }
+            } @empty {
+              <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
+            }
+          } @else {
+            @for (line of view.lines; track $index) {
+              <p class="review-row">
+                <span class="review-row-text">{{ line.text }}</span>
+                @if (template().showMinutes && line.minutes) {
+                  <span class="muted">{{ duration(line.minutes) }}</span>
+                }
+                @if (view.section.source === 'carryover' && isStale(line)) {
+                  <span class="review-tag">{{ R.STALE | translate }}</span>
+                }
+              </p>
+            } @empty {
+              <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
+            }
+          }
+        </section>
+      }
+      @if (monthWeeks().length) {
+        <section class="review-section">
+          <h2>
+            {{ R.WEEK_LINES | translate }}
+            <span class="review-source muted">{{ R.WEEK_LINES_HINT | translate }}</span>
+          </h2>
+          @for (week of monthWeeks(); track week.start) {
+            <div class="review-week">
+              <strong
+                >{{ R.WEEK_INDEX | translate: { index: week.index } }}
+                <span class="muted"
+                  >{{ week.start.slice(5) }} — {{ week.end.slice(5) }}</span
+                ></strong
+              >
+              <span>
+                {{
+                  week.future
+                    ? (R.NOT_STARTED | translate)
+                    : week.text || (R.NO_WEEK_TEXT | translate)
+                }}
+                @if (!week.weekly && !week.future) {
+                  <span class="review-tag">{{ R.NO_WEEKLY | translate }}</span>
+                }
+              </span>
+              @if (!week.future) {
+                <button
+                  mat-button
+                  type="button"
+                  (click)="openPeriod.emit({ day: week.start, range: 'week' })"
+                >
+                  {{ R.OPEN_WEEK | translate }}
+                </button>
+              }
+            </div>
           }
         </section>
       }
@@ -242,28 +408,25 @@
           </form>
         }
       </section>
-      @if (current.draft.suggestion; as suggestion) {
+      @if (suggestions().length) {
         <section class="suggestion">
-          <h2>
-            {{
-              (range() === 'day' ? T.DM.WORK_REVIEW.TOMORROW : T.DM.WORK_REVIEW.NEXT_WEEK)
-                | translate
-            }}
-          </h2>
-          <p>{{ suggestion.text }}</p>
-          <p class="muted">{{ T.DM.WORK_REVIEW.SUGGESTION_HINT | translate }}</p>
-          <button
-            mat-stroked-button
-            [disabled]="!!current.suggestionTaskId || saving() || busy()"
-            (click)="acceptSuggestion(suggestion)"
-          >
-            {{
-              (current.suggestionTaskId
-                ? T.DM.WORK_REVIEW.ADDED
-                : T.DM.WORK_REVIEW.ACCEPT
-              ) | translate
-            }}
-          </button>
+          <h2>{{ suggestionTitle() | translate }}</h2>
+          @for (item of suggestions(); track $index) {
+            <div class="suggestion-row">
+              <p>{{ item.text }}</p>
+              <button
+                mat-stroked-button
+                [disabled]="isAccepted(item) || saving() || busy()"
+                (click)="acceptSuggestion(item)"
+              >
+                {{
+                  (isAccepted(item) ? T.DM.WORK_REVIEW.ADDED : T.DM.WORK_REVIEW.ACCEPT)
+                    | translate
+                }}
+              </button>
+            </div>
+          }
+          <p class="muted">{{ R.SUGGESTIONS_HINT | translate }}</p>
         </section>
       }
       <footer class="review-actions review-footer">
@@ -277,9 +440,17 @@
         </button>
         <button
           mat-button
+          [attr.title]="template().name | translate"
           (click)="copy()"
         >
-          {{ T.DM.WORK_REVIEW.COPY | translate }}
+          {{
+            (kind() === 'day'
+              ? R.COPY_DAY
+              : kind() === 'week'
+                ? R.COPY_WEEK
+                : R.COPY_MONTH
+            ) | translate
+          }}
         </button>
         <button
           mat-flat-button
@@ -291,9 +462,12 @@
         </button>
       </footer>
     </article>
-    @if (range() !== 'day') {
+    @if (kind() !== 'day') {
       <p class="muted">
         {{ T.DM.WORK_REVIEW.COVERAGE | translate: { count: confirmedDays() } }}
+        @if (autoDays()) {
+          {{ R.AUTO_DAYS | translate: { count: autoDays() } }}
+        }
       </p>
     }
   }

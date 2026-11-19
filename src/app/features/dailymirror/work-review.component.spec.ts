@@ -21,6 +21,7 @@ describe('WorkReviewComponent', () => {
   let generated: jasmine.Spy;
   let add: jasmine.Spy;
   let failStorage = false;
+  let copied: jasmine.Spy;
   let originalEa: typeof window.ea;
   beforeEach(() => {
     saved.clear();
@@ -33,6 +34,7 @@ describe('WorkReviewComponent', () => {
       draft: { ...localReviewDraft([]), intro: '今日进展' },
     });
     add = jasmine.createSpy().and.returnValue('new-task');
+    copied = jasmine.createSpy().and.returnValue(true);
     window.ea = {
       generateWorkReview: generated,
       cancelVoiceOrganization: async () => undefined,
@@ -64,7 +66,7 @@ describe('WorkReviewComponent', () => {
           provide: MatDialog,
           useValue: { open: () => ({ afterClosed: () => of(consent) }) },
         },
-        { provide: Clipboard, useValue: { copy: () => true } },
+        { provide: Clipboard, useValue: { copy: copied } },
         { provide: SnackService, useValue: { open: () => undefined } },
         {
           provide: WorkReviewStorageService,
@@ -72,6 +74,12 @@ describe('WorkReviewComponent', () => {
             get: async (key: string) => saved.get(key),
             notes: async () => notes,
             dailyReviews: async () => [],
+            weeklyReviews: async () => [],
+            templates: async () => [],
+            saveTemplate: async () => undefined,
+            deleteTemplate: async () => undefined,
+            lastTemplate: () => undefined,
+            setLastTemplate: () => undefined,
             save: async (review: SavedWorkReview) => {
               if (failStorage) throw new Error('storage');
               saved.set(review.key, review);
@@ -133,6 +141,7 @@ describe('WorkReviewComponent', () => {
       'end',
       'id',
       'language',
+      'maxSuggestions',
       'sources',
       'start',
     ]);
@@ -193,5 +202,43 @@ describe('WorkReviewComponent', () => {
     await pending;
     expect(component.review()?.start).toBe('2026-11-05');
     expect(component.review()?.draft.intro).not.toBe('stale');
+  });
+  it('copies the report in the selected template format', async () => {
+    const { component } = await setup();
+    component.selectTemplate({
+      value: 'builtin:day-company',
+      source: {},
+    } as unknown as Parameters<WorkReviewComponent['selectTemplate']>[0]);
+    await component.copy();
+    const text = copied.calls.mostRecent().args[0] as string;
+    expect(text).toContain('DM.REPORT.TODAY_DONE');
+    expect(text).toContain('1. 提交周报');
+  });
+  it('lets each of several suggestions be confirmed once', async () => {
+    const { component } = await setup();
+    const first = { text: '筛选案例', sourceIds: ['task:done'] };
+    const second = { text: '整理周报', sourceIds: ['task:done'] };
+    component.review.update(
+      (review) =>
+        review && {
+          ...review,
+          draft: { ...review.draft, suggestion: first, suggestions: [first, second] },
+        },
+    );
+    await component.acceptSuggestion(first);
+    await component.acceptSuggestion(second);
+    await component.acceptSuggestion(second);
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(component.isAccepted(second)).toBeTrue();
+    expect(component.context()?.acceptedSuggestions).toEqual(['筛选案例', '整理周报']);
+  });
+  it('loads a calendar month and keeps it under its own key', async () => {
+    const { fixture, component } = await setup();
+    fixture.componentRef.setInput('range', 'month');
+    fixture.detectChanges();
+    await component.load();
+    expect(component.review()?.key).toBe('month:2026-11-01');
+    expect(component.monthDays().length).toBe(30);
+    expect(component.template().id).toBe('builtin:month-summary');
   });
 });

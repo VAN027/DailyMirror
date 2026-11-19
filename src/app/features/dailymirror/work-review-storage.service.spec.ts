@@ -36,4 +36,41 @@ describe('WorkReviewStorageService', () => {
       ),
     ).toBeTrue();
   });
+  it('persists custom report templates and finds weekly reviews for a month', async () => {
+    const store = new WorkReviewStorageService();
+    const id = `custom:${crypto.randomUUID()}`;
+    await store.saveTemplate({
+      id,
+      name: '给领导',
+      kind: 'week',
+      header: '',
+      sections: [{ id: 's', title: '完成', source: 'completed', groupByProject: true }],
+      showMinutes: true,
+      format: 'text',
+      style: '',
+      updated: 1,
+    });
+    await store.save({
+      key: `week:2026-10-26:${id}`,
+      start: '2026-10-26',
+      end: '2026-11-01',
+      draft: localReviewDraft([]),
+      sources: [],
+      confirmed: true,
+      updated: 1,
+    });
+    const reopened = new WorkReviewStorageService();
+    expect(
+      (await reopened.templates()).some((template) => template.id === id),
+    ).toBeTrue();
+    expect(
+      (await reopened.weeklyReviews('2026-11-01', '2026-11-30')).some((review) =>
+        review.key.endsWith(id),
+      ),
+    ).toBeTrue();
+    await reopened.deleteTemplate(id);
+    expect(
+      (await reopened.templates()).some((template) => template.id === id),
+    ).toBeFalse();
+  });
 });

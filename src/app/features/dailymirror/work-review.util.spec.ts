@@ -1,4 +1,10 @@
-import { reviewPeriod, reviewTaskSources, localReviewDraft } from './work-review.util';
+import {
+  periodDays,
+  reviewKey,
+  reviewPeriod,
+  reviewTaskSources,
+  localReviewDraft,
+} from './work-review.util';
 import { createTask } from '../tasks/task.test-helper';
 
 describe('work review sources', () => {
@@ -11,6 +17,24 @@ describe('work review sources', () => {
       start: '2025-12-22',
       end: '2025-12-28',
     });
+  });
+  it('uses calendar months, including the previous month across a year boundary', () => {
+    expect(reviewPeriod('2026-02-15', 'month')).toEqual({
+      start: '2026-02-01',
+      end: '2026-02-28',
+    });
+    expect(reviewPeriod('2026-01-31', 'lastMonth')).toEqual({
+      start: '2025-12-01',
+      end: '2025-12-31',
+    });
+    expect(reviewKey('lastMonth', '2025-12-01')).toBe('month:2025-12-01');
+    expect(reviewKey('lastWeek', '2025-12-22')).toBe('week:2025-12-22');
+    expect(periodDays('2026-02-27', '2026-03-02')).toEqual([
+      '2026-02-27',
+      '2026-02-28',
+      '2026-03-01',
+      '2026-03-02',
+    ]);
   });
   it('includes completed archived tasks only on their actual logical completion day', () => {
     const done = createTask({

@@ -18,6 +18,8 @@ export interface WorkReviewDraft {
   progress: WorkReviewItem[];
   pending: WorkReviewItem[];
   suggestion: WorkReviewItem | null;
+  /** Up to three next-step suggestions; `suggestion` mirrors the first for older drafts. */
+  suggestions?: WorkReviewItem[];
 }
 
 export interface WorkReviewRequest {
@@ -26,6 +28,10 @@ export interface WorkReviewRequest {
   end: string;
   sources: WorkReviewSource[];
   language: string;
+  /** Optional wording preference from the selected report template. */
+  style?: string;
+  /** 1–3, defaults to 1. */
+  maxSuggestions?: number;
 }
 
 export type WorkReviewResult =

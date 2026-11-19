@@ -28,7 +28,10 @@ import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { MatTabNav, MatTabLink, MatTabNavPanel } from '@angular/material/tabs';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatSelect, MatOption } from '@angular/material/select';
-import { WorkReviewComponent } from '../../features/dailymirror/work-review.component';
+import {
+  ReviewPeriodRequest,
+  WorkReviewComponent,
+} from '../../features/dailymirror/work-review.component';
 import { ReviewRange } from '../../features/dailymirror/work-review.util';
 import { MatTooltip } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -477,6 +480,11 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
     void this._router.navigate(['daily-summary', day], {
       relativeTo: this.reviewRoute,
     });
+  }
+  openReviewPeriod(request: ReviewPeriodRequest): void {
+    if (request.day > this.today()) return;
+    this.reviewRange = request.range;
+    if (request.day !== this.dayStr) this.selectDay(request.day);
   }
   moveDay(delta: number): void {
     const date = new Date(`${this.dayStr}T12:00:00`);

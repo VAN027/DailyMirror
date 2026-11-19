@@ -1,0 +1,234 @@
+<h1 mat-dialog-title>{{ R.TEMPLATES | translate }}</h1>
+<mat-dialog-content class="report-templates">
+  <nav
+    class="report-template-list"
+    [attr.aria-label]="R.TEMPLATES | translate"
+  >
+    @for (group of groups(); track group.kind) {
+      <h2>{{ kindLabel(group.kind) | translate }}</h2>
+      @for (item of group.items; track item.id) {
+        <button
+          type="button"
+          class="report-template-item"
+          [class.is-selected]="item.id === selected()?.id"
+          [attr.aria-current]="item.id === selected()?.id"
+          (click)="selectedId.set(item.id)"
+        >
+          <span>{{ item.name | translate }}</span>
+          @if (item.builtin) {
+            <span class="muted">{{ R.BUILTIN | translate }}</span>
+          }
+        </button>
+      }
+    }
+    <button
+      mat-button
+      type="button"
+      (click)="create()"
+    >
+      {{ R.NEW | translate }}
+    </button>
+    <button
+      mat-button
+      type="button"
+      [disabled]="!selected()"
+      (click)="duplicate()"
+    >
+      {{ R.DUPLICATE | translate }}
+    </button>
+  </nav>
+  @if (selected(); as current) {
+    <div class="report-template-editor">
+      @if (current.builtin) {
+        <p class="muted">{{ R.BUILTIN_HINT | translate }}</p>
+      }
+      <div class="report-template-fields">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>{{ R.NAME | translate }}</mat-label>
+          <input
+            matInput
+            maxlength="60"
+            [disabled]="!!current.builtin"
+            [ngModel]="current.name | translate"
+            (ngModelChange)="update({ name: $event })"
+          />
+        </mat-form-field>
+        <mat-button-toggle-group
+          [hideSingleSelectionIndicator]="true"
+          [value]="current.kind"
+          [disabled]="!!current.builtin"
+          [attr.aria-label]="R.KIND | translate"
+          (change)="update({ kind: $event.value })"
+        >
+          @for (kind of kinds; track kind) {
+            <mat-button-toggle [value]="kind">{{
+              kindLabel(kind) | translate
+            }}</mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+      </div>
+      <mat-form-field>
+        <mat-label>{{ R.HEADER | translate }}</mat-label>
+        <input
+          matInput
+          maxlength="200"
+          [disabled]="!!current.builtin"
+          [ngModel]="current.header | translate"
+          (ngModelChange)="update({ header: $event })"
+        />
+        <mat-hint>{{ R.HEADER_HINT | translate }}</mat-hint>
+      </mat-form-field>
+      <h2>{{ R.SECTIONS | translate }}</h2>
+      @for (
+        section of current.sections;
+        track section.id;
+        let i = $index, first = $first, last = $last
+      ) {
+        <div class="report-section-row">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>{{ R.SECTION_TITLE | translate }}</mat-label>
+            <input
+              matInput
+              maxlength="40"
+              [disabled]="!!current.builtin"
+              [ngModel]="section.title | translate"
+              (ngModelChange)="updateSection(i, { title: $event })"
+            />
+          </mat-form-field>
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label>{{ R.SECTION_SOURCE | translate }}</mat-label>
+            <mat-select
+              [disabled]="!!current.builtin"
+              [value]="section.source"
+              (selectionChange)="updateSection(i, { source: $event.value })"
+            >
+              @for (source of sources; track source) {
+                <mat-option [value]="source">{{
+                  sourceLabel(source) | translate
+                }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-checkbox
+            [disabled]="!!current.builtin"
+            [checked]="section.groupByProject"
+            (change)="updateSection(i, { groupByProject: $event.checked })"
+            >{{ R.GROUP_BY_PROJECT | translate }}</mat-checkbox
+          >
+          <span class="report-section-buttons">
+            <button
+              mat-icon-button
+              type="button"
+              [disabled]="!!current.builtin || first"
+              [attr.aria-label]="R.MOVE_UP | translate"
+              (click)="moveSection(i, -1)"
+            >
+              <mat-icon>arrow_upward</mat-icon>
+            </button>
+            <button
+              mat-icon-button
+              type="button"
+              [disabled]="!!current.builtin || last"
+              [attr.aria-label]="R.MOVE_DOWN | translate"
+              (click)="moveSection(i, 1)"
+            >
+              <mat-icon>arrow_downward</mat-icon>
+            </button>
+            <button
+              mat-icon-button
+              type="button"
+              [disabled]="!!current.builtin || current.sections.length <= 1"
+              [attr.aria-label]="R.REMOVE_SECTION | translate"
+              (click)="removeSection(i)"
+            >
+              <mat-icon>delete</mat-icon>
+            </button>
+          </span>
+        </div>
+      }
+      @if (!current.builtin && current.sections.length < 8) {
+        <button
+          mat-button
+          type="button"
+          (click)="addSection()"
+        >
+          {{ R.ADD_SECTION | translate }}
+        </button>
+      }
+      <div class="report-template-fields">
+        <mat-checkbox
+          [disabled]="!!current.builtin"
+          [checked]="current.showMinutes"
+          (change)="update({ showMinutes: $event.checked })"
+          >{{ R.SHOW_MINUTES | translate }}</mat-checkbox
+        >
+        <mat-button-toggle-group
+          [hideSingleSelectionIndicator]="true"
+          [value]="current.format"
+          [disabled]="!!current.builtin"
+          [attr.aria-label]="R.FORMAT | translate"
+          (change)="update({ format: $event.value })"
+        >
+          <mat-button-toggle value="text">{{
+            R.FORMAT_TEXT | translate
+          }}</mat-button-toggle>
+          <mat-button-toggle value="markdown">{{
+            R.FORMAT_MARKDOWN | translate
+          }}</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+      <mat-form-field>
+        <mat-label>{{ R.STYLE | translate }}</mat-label>
+        <textarea
+          matInput
+          rows="3"
+          maxlength="500"
+          [disabled]="!!current.builtin"
+          [ngModel]="current.style"
+          (ngModelChange)="update({ style: $event })"
+        ></textarea>
+        <mat-hint>{{ R.STYLE_HINT | translate }}</mat-hint>
+      </mat-form-field>
+    </div>
+    <aside class="report-template-preview">
+      <h2>{{ R.PREVIEW | translate }}</h2>
+      @if (preview()) {
+        <pre>{{ preview() }}</pre>
+      } @else {
+        <p class="muted">{{ R.PREVIEW_EMPTY | translate }}</p>
+      }
+      <p class="muted">{{ R.PREVIEW_HINT | translate }}</p>
+    </aside>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  @if (failed()) {
+    <span role="alert">{{ T.DM.WORK_REVIEW.SAVE_ERROR | translate }}</span>
+  }
+  @if (selected() && !selected()!.builtin) {
+    <button
+      mat-button
+      color="warn"
+      type="button"
+      (click)="remove()"
+    >
+      {{ R.DELETE | translate }}
+    </button>
+  }
+  <button
+    mat-button
+    type="button"
+    (click)="cancel()"
+  >
+    {{ T.G.CANCEL | translate }}
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="saving()"
+    (click)="save()"
+  >
+    {{ R.SAVE_TEMPLATES | translate }}
+  </button>
+</mat-dialog-actions>

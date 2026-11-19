@@ -6,6 +6,7 @@ import {
   inject,
   input,
   OnDestroy,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -13,7 +14,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
-import { MatSelect, MatOption } from '@angular/material/select';
+import { MatSelect, MatOption, MatSelectChange } from '@angular/material/select';
 import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -34,6 +35,10 @@ import { VoiceTaskButtonComponent } from '../tasks/add-task-bar/voice-task-butto
 import { WorkReviewStorageService } from './work-review-storage.service';
 import {
   localReviewDraft,
+  periodDays,
+  reviewKey,
+  reviewKind,
+  ReviewKind,
   reviewNoteSource,
   reviewPeriod,
   reviewTaskSources,
@@ -41,9 +46,35 @@ import {
   ReviewRange,
   SavedWorkReview,
 } from './work-review.util';
+import {
+  BUILTIN_REPORT_TEMPLATES,
+  defaultReportTemplateId,
+  groupReportLines,
+  renderReport,
+  ReportContext,
+  ReportLine,
+  reportLines,
+  ReportSectionSource,
+  reportSourceLabel,
+  reportSuggestions,
+  ReportTemplate,
+  validReportTemplate,
+} from './report-template.util';
+import {
+  DialogReportTemplatesComponent,
+  ReportTemplatesDialogData,
+  ReportTemplatesDialogResult,
+} from './dialog-report-templates.component';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { download } from '../../util/download';
 import { T } from '../../t.const';
+
+export interface ReviewPeriodRequest {
+  day: string;
+  range: ReviewRange;
+}
+type DayState = 'confirmed' | 'auto' | 'none' | 'future';
+const MANAGE_TEMPLATES = '__manage';
 
 @Component({
   selector: 'dm-work-review',
@@ -66,8 +97,12 @@ import { T } from '../../t.const';
 })
 export class WorkReviewComponent implements OnDestroy {
   readonly T = T;
+  readonly R = T.DM.REPORT;
+  readonly MANAGE_TEMPLATES = MANAGE_TEMPLATES;
   readonly day = input.required<string>();
   readonly range = input<ReviewRange>('day');
+  /** Asks the page to show another day or week, e.g. from the week strip. */
+  readonly openPeriod = output<ReviewPeriodRequest>();
   readonly projects = inject(ProjectService);
   private readonly _tasks = inject(TaskService);
   private readonly _date = inject(DateService);
@@ -77,6 +112,24 @@ export class WorkReviewComponent implements OnDestroy {
   private readonly _clipboard = inject(Clipboard);
   readonly available = IS_ELECTRON && !!window.ea?.generateWorkReview;
   readonly period = computed(() => reviewPeriod(this.day(), this.range()));
+  readonly kind = computed(() => reviewKind(this.range()));
+  readonly templates = signal<ReportTemplate[]>(BUILTIN_REPORT_TEMPLATES);
+  private readonly _selectedTemplates = signal<Partial<Record<ReviewKind, string>>>({});
+  readonly kindTemplates = computed(() =>
+    this.templates().filter((template) => template.kind === this.kind()),
+  );
+  readonly template = computed(() => {
+    const list = this.kindTemplates();
+    const id =
+      this._selectedTemplates()[this.kind()] || defaultReportTemplateId(this.kind());
+    return (
+      list.find((template) => template.id === id) ||
+      list[0] ||
+      BUILTIN_REPORT_TEMPLATES.find((template) => template.kind === this.kind())!
+    );
+  });
+  readonly dailyList = signal<SavedWorkReview[]>([]);
+  readonly weeklyList = signal<SavedWorkReview[]>([]);
   readonly review = signal<SavedWorkReview | null>(null);
   readonly notes = signal<ReviewNote[]>([]);
   readonly sources = signal<WorkReviewSource[]>([]);
@@ -96,11 +149,172 @@ export class WorkReviewComponent implements OnDestroy {
   readonly status = signal('');
   readonly failed = signal(false);
   readonly confirmedDays = signal(0);
-  readonly sections = [
+  readonly title = computed(() =>
+    this.kind() === 'day'
+      ? T.DM.WORK_REVIEW.DAY_TITLE
+      : this.kind() === 'week'
+        ? T.DM.WORK_REVIEW.WEEK_TITLE
+        : T.DM.REPORT.MONTH_TITLE,
+  );
+  readonly context = computed<ReportContext | null>(() => {
+    const review = this.review();
+    return (
+      review && {
+        start: review.start,
+        end: review.end,
+        draft: review.draft,
+        sources: this.evidence(),
+        notes: this.notes(),
+        acceptedSuggestions: this._accepted(review),
+      }
+    );
+  });
+  /** Sections shown on the page, in template order; suggestions keep their own card. */
+  readonly sectionView = computed(() => {
+    const context = this.context();
+    if (!context) return [];
+    return this.template()
+      .sections.filter((section) => section.source !== 'suggestions')
+      .map((section) => {
+        const lines = this._lines(section.source, context);
+        return {
+          section,
+          lines,
+          groups: section.groupByProject ? groupReportLines(lines) : null,
+          editKey:
+            section.source === 'completed' ||
+            section.source === 'progress' ||
+            section.source === 'pending'
+              ? section.source
+              : null,
+        };
+      });
+  });
+  readonly suggestions = computed(() => {
+    const review = this.review();
+    return review ? reportSuggestions(review.draft) : [];
+  });
+  readonly suggestionTitle = computed(
+    () =>
+      this.template().sections.find((section) => section.source === 'suggestions')
+        ?.title ||
+      (this.kind() === 'day'
+        ? T.DM.WORK_REVIEW.TOMORROW
+        : this.kind() === 'week'
+          ? T.DM.WORK_REVIEW.NEXT_WEEK
+          : T.DM.REPORT.NEXT_MONTH_PLAN),
+  );
+  readonly facts = computed(() => {
+    const review = this.review();
+    if (!review) return null;
+    return {
+      completed: review.draft.completed.length,
+      progress: review.draft.progress.length,
+      minutes: this.evidence()
+        .filter((source) => source.kind === 'completed' || source.kind === 'progress')
+        .reduce((sum, source) => sum + source.minutes, 0),
+      notes: this.notes().length,
+    };
+  });
+  /** One line per day: a confirmed daily review, else what the task records show. */
+  readonly weekDays = computed(() => {
+    if (this.kind() !== 'week') return [];
+    const { start, end } = this.period();
+    const daily = new Map(this.dailyList().map((review) => [review.start, review]));
+    return periodDays(start, end).map((day) => {
+      const review = daily.get(day);
+      const confirmed = !!review?.confirmed;
+      const text = confirmed
+        ? review!.draft.intro || review!.draft.completed[0]?.text || ''
+        : this._dayText(day);
+      const state: DayState =
+        day > this.today() ? 'future' : confirmed ? 'confirmed' : text ? 'auto' : 'none';
+      return { day, weekday: this._weekday(day), state, text };
+    });
+  });
+  readonly monthDays = computed(() => {
+    if (this.kind() !== 'month') return [];
+    const { start, end } = this.period();
+    const confirmed = new Set(
+      this.dailyList()
+        .filter((review) => review.confirmed)
+        .map((review) => review.start),
+    );
+    const recorded = new Set(this.sources().map((source) => source.day));
+    return periodDays(start, end).map((day) => ({
+      day,
+      state: (day > this.today()
+        ? 'future'
+        : confirmed.has(day)
+          ? 'confirmed'
+          : recorded.has(day)
+            ? 'auto'
+            : 'none') as DayState,
+    }));
+  });
+  readonly autoDays = computed(
+    () => this.monthDays().filter((entry) => entry.state === 'auto').length,
+  );
+  readonly projectTime = computed(() => {
+    if (this.kind() !== 'month') return [];
+    const totals = new Map<string, number>();
+    for (const source of this.sources())
+      if ((source.kind === 'completed' || source.kind === 'progress') && source.minutes)
+        totals.set(source.project, (totals.get(source.project) || 0) + source.minutes);
+    const total = [...totals.values()].reduce((sum, value) => sum + value, 0);
+    return [...totals.entries()]
+      .sort((a, b) => Number(!a[0]) - Number(!b[0]) || b[1] - a[1])
+      .map(([project, minutes]) => ({
+        project,
+        minutes,
+        percent: total ? Math.round((minutes * 100) / total) : 0,
+      }));
+  });
+  readonly monthWeeks = computed(() => {
+    if (this.kind() !== 'month') return [];
+    const { start, end } = this.period();
+    const weekly = new Map(this.weeklyList().map((review) => [review.start, review]));
+    const daily = this.dailyList()
+      .filter((review) => review.confirmed)
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const weeks: {
+      index: number;
+      start: string;
+      end: string;
+      text: string;
+      weekly: boolean;
+      future: boolean;
+    }[] = [];
+    let monday = reviewPeriod(start, 'week').start;
+    for (let index = 1; monday <= end && index <= 6; index++) {
+      const sunday = reviewPeriod(monday, 'week').end;
+      const review = weekly.get(monday);
+      const text = review
+        ? review.draft.intro || review.draft.completed[0]?.text || ''
+        : daily
+            .filter((entry) => entry.start >= monday && entry.start <= sunday)
+            .map((entry) => entry.draft.intro)
+            .find(Boolean) || '';
+      weeks.push({
+        index,
+        start: monday,
+        end: sunday,
+        text,
+        weekly: !!review,
+        future: monday > this.today(),
+      });
+      const next = new Date(`${monday}T12:00:00`);
+      next.setDate(next.getDate() + 7);
+      monday = getDbDateStr(next);
+    }
+    return weeks;
+  });
+  private readonly _textSections = [
     { key: 'completed', label: T.DM.WORK_REVIEW.COMPLETED },
     { key: 'progress', label: T.DM.WORK_REVIEW.PROGRESS },
     { key: 'pending', label: T.DM.WORK_REVIEW.PENDING },
   ] as const;
+  readonly sections = this._textSections;
   noteText = '';
   noteProject = '';
   noteStart = '';
@@ -112,6 +326,7 @@ export class WorkReviewComponent implements OnDestroy {
   private _persistQueue: Promise<void> = Promise.resolve();
 
   constructor() {
+    void this._loadTemplates();
     effect(() => {
       const { start, end } = this.period();
       untracked(() => void this.load(start, end));
@@ -140,13 +355,17 @@ export class WorkReviewComponent implements OnDestroy {
     this.editing.set(false);
     this.addingNote.set(false);
     try {
-      const key = `${this.range() === 'day' ? 'day' : 'week'}:${start}`;
+      const key = reviewKey(this.range(), start);
+      const kind = reviewKind(this.range());
       await this._persistQueue;
-      const [tasks, notes, saved, daily] = await Promise.all([
+      const [tasks, notes, saved, daily, weekly] = await Promise.all([
         this._tasks.getAllTasksEverywhere(),
         this._store.notes(start, end),
         this._store.get(key),
         this._store.dailyReviews(start, end),
+        kind === 'month'
+          ? this._store.weeklyReviews(start, end)
+          : Promise.resolve([] as SavedWorkReview[]),
       ]);
       if (generation !== this._generation) return;
       const sources = reviewTaskSources(
@@ -157,7 +376,7 @@ export class WorkReviewComponent implements OnDestroy {
         new Map(this.projects.list().map((project) => [project.id, project.title])),
       );
       sources.push(...notes.map(reviewNoteSource));
-      if (this.range() !== 'day') {
+      if (kind !== 'day') {
         for (const review of daily.filter((entry) => entry.confirmed)) {
           sources.push({
             id: `review:${review.start}`,
@@ -169,7 +388,20 @@ export class WorkReviewComponent implements OnDestroy {
           });
         }
       }
+      // Monthly reports build on confirmed weekly reviews instead of rereading every day.
+      for (const review of weekly.filter((entry) => entry.confirmed)) {
+        sources.push({
+          id: `review:${review.key}`,
+          day: review.start < start ? start : review.start,
+          kind: 'review',
+          text: this.reviewText(review.draft),
+          project: '',
+          minutes: 0,
+        });
+      }
       this.confirmedDays.set(daily.filter((review) => review.confirmed).length);
+      this.dailyList.set(daily);
+      this.weeklyList.set(weekly);
       this.notes.set(notes);
       this.sources.set(sources);
       this.review.set(
@@ -225,12 +457,15 @@ export class WorkReviewComponent implements OnDestroy {
     this.busy.set(true);
     this.status.set('');
     try {
+      const style = this.template().style.trim();
       const result = await window.ea.generateWorkReview({
         id,
         start: review.start,
         end: review.end,
         sources,
         language: this._translate.currentLang || 'zh',
+        maxSuggestions: 3,
+        ...(style ? { style } : {}),
       });
       if (generation !== this._generation || this._requestId !== id) return;
       if (result.status === 'ok') {
@@ -240,6 +475,7 @@ export class WorkReviewComponent implements OnDestroy {
           sources,
           confirmed: false,
           suggestionTaskId: undefined,
+          acceptedSuggestions: undefined,
         });
         await this.persist(false);
       } else
@@ -363,13 +599,15 @@ export class WorkReviewComponent implements OnDestroy {
     }
   }
 
+  isAccepted(item: WorkReviewItem): boolean {
+    const review = this.review();
+    return !!review && this._accepted(review).includes(item.text);
+  }
+
   async acceptSuggestion(item: WorkReviewItem): Promise<void> {
     const review = this.review();
-    if (!review || review.suggestionTaskId || this.saving()) return;
-    const date = new Date(`${this.today()}T12:00:00`);
-    date.setDate(
-      date.getDate() + (this.range() === 'day' ? 1 : 7 - ((date.getDay() + 6) % 7)),
-    );
+    if (!review || this._accepted(review).includes(item.text) || this.saving()) return;
+    const date = this._nextPeriodStart();
     const confirmed = await firstValueFrom(
       this._dialog
         .open(DialogConfirmComponent, {
@@ -381,10 +619,12 @@ export class WorkReviewComponent implements OnDestroy {
         })
         .afterClosed(),
     );
+    const current = this.review();
     if (
       !confirmed ||
-      this.review()?.key !== review.key ||
-      this.review()?.suggestionTaskId
+      !current ||
+      current.key !== review.key ||
+      this._accepted(current).includes(item.text)
     )
       return;
     const id = this._tasks.add(
@@ -394,22 +634,89 @@ export class WorkReviewComponent implements OnDestroy {
       true,
       true,
     );
-    this.review.set({ ...review, suggestionTaskId: id });
-    await this.persist(review.confirmed);
+    this.review.set({
+      ...current,
+      suggestionTaskId: current.suggestionTaskId || id,
+      acceptedSuggestions: [...this._accepted(current), item.text],
+    });
+    await this.persist(current.confirmed);
+  }
+
+  selectTemplate(event: MatSelectChange): void {
+    if (event.value === MANAGE_TEMPLATES) {
+      event.source.value = this.template().id;
+      void this.openTemplates();
+      return;
+    }
+    this._selectTemplate(event.value as string);
+  }
+
+  async openTemplates(): Promise<void> {
+    const data: ReportTemplatesDialogData = {
+      templates: this.templates(),
+      selectedId: this.template().id,
+      kind: this.kind(),
+      context: this.context(),
+    };
+    const result = await firstValueFrom(
+      this._dialog
+        .open<
+          DialogReportTemplatesComponent,
+          ReportTemplatesDialogData,
+          ReportTemplatesDialogResult
+        >(DialogReportTemplatesComponent, {
+          data,
+          width: '1100px',
+          maxWidth: '96vw',
+        })
+        .afterClosed(),
+    );
+    if (!result) return;
+    this.templates.set(result.templates);
+    const chosen = result.templates.find((template) => template.id === result.selectedId);
+    if (chosen?.kind === this.kind()) this._selectTemplate(chosen.id);
+  }
+
+  duration(minutes: number): string {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return hours
+      ? this._translate.instant(T.DM.REPORT.DURATION_HM, { hours, minutes: rest })
+      : this._translate.instant(T.DM.REPORT.DURATION_M, { minutes: rest });
+  }
+  sourceLabel(source: ReportSectionSource): string {
+    return reportSourceLabel(source);
+  }
+  dayStateLabel(state: DayState): string {
+    return {
+      confirmed: T.DM.REPORT.DAY_CONFIRMED,
+      auto: T.DM.REPORT.DAY_AUTO,
+      none: T.DM.REPORT.DAY_NONE,
+      future: T.DM.REPORT.DAY_NONE,
+    }[state];
+  }
+  /** Unfinished work whose first record in this period is two or more weeks old. */
+  isStale(line: ReportLine): boolean {
+    if (!line.day) return false;
+    const last = this.period().end < this.today() ? this.period().end : this.today();
+    return (
+      new Date(`${last}T12:00:00`).getTime() -
+        new Date(`${line.day}T12:00:00`).getTime() >=
+      14 * 86400000
+    );
   }
 
   async copy(): Promise<void> {
-    const review = this.review();
-    if (review)
-      this.status.set(
-        this._clipboard.copy(
-          `${review.start} — ${review.end}\n${this.reviewText(review.draft)}\n${this.notes()
-            .map((note) => note.text)
-            .join('\n')}`,
-        )
-          ? T.DM.WORK_REVIEW.COPIED
-          : T.DM.WORK_REVIEW.COPY_ERROR,
-      );
+    const context = this.context();
+    if (!context) return;
+    const text = renderReport(
+      this.template(),
+      context,
+      (key) => this._translate.instant(key) as string,
+    );
+    this.status.set(
+      this._clipboard.copy(text) ? T.DM.WORK_REVIEW.COPIED : T.DM.WORK_REVIEW.COPY_ERROR,
+    );
   }
   async export(): Promise<void> {
     try {
@@ -421,10 +728,66 @@ export class WorkReviewComponent implements OnDestroy {
       this.status.set(T.DM.WORK_REVIEW.SAVE_ERROR);
     }
   }
+  private _lines(source: ReportSectionSource, context: ReportContext): ReportLine[] {
+    return reportLines(source, context);
+  }
+  private _accepted(review: SavedWorkReview): string[] {
+    if (review.acceptedSuggestions) return review.acceptedSuggestions;
+    // Reviews saved before multiple suggestions recorded only the first accepted task.
+    const first = reportSuggestions(review.draft)[0];
+    return review.suggestionTaskId && first ? [first.text] : [];
+  }
+  private _nextPeriodStart(): Date {
+    const date = new Date(`${this.today()}T12:00:00`);
+    if (this.kind() === 'day') date.setDate(date.getDate() + 1);
+    else if (this.kind() === 'week')
+      date.setDate(date.getDate() + 7 - ((date.getDay() + 6) % 7));
+    else date.setMonth(date.getMonth() + 1, 1);
+    return date;
+  }
+  private _dayText(day: string): string {
+    return this.sources()
+      .filter(
+        (source) =>
+          source.day === day &&
+          (source.kind === 'completed' ||
+            source.kind === 'progress' ||
+            source.kind === 'note'),
+      )
+      .slice(0, 2)
+      .map((source) => source.text)
+      .join(' · ');
+  }
+  private _weekday(day: string): string {
+    return new Intl.DateTimeFormat(this._translate.currentLang || undefined, {
+      weekday: 'short',
+    }).format(new Date(`${day}T12:00:00`));
+  }
+  private _selectTemplate(id: string): void {
+    const kind = this.kind();
+    this._selectedTemplates.update((selected) => ({ ...selected, [kind]: id }));
+    this._store.setLastTemplate(kind, id);
+  }
+  private async _loadTemplates(): Promise<void> {
+    const selected: Partial<Record<ReviewKind, string>> = {};
+    for (const kind of ['day', 'week', 'month'] as const) {
+      const id = this._store.lastTemplate(kind);
+      if (id) selected[kind] = id;
+    }
+    this._selectedTemplates.set(selected);
+    try {
+      const custom = (await this._store.templates())
+        .filter(validReportTemplate)
+        .sort((a, b) => a.updated - b.updated);
+      this.templates.set([...BUILTIN_REPORT_TEMPLATES, ...custom]);
+    } catch {
+      // Built-in templates keep the review usable when template storage is unavailable.
+    }
+  }
   private reviewText(draft: WorkReviewDraft): string {
     return [
       draft.intro,
-      ...this.sections.flatMap((section) => [
+      ...this._textSections.flatMap((section) => [
         this._translate.instant(section.label),
         ...draft[section.key].map((item) => `• ${item.text}`),
       ]),

@@ -48,6 +48,12 @@
         <mat-button-toggle value="lastWeek">{{
           T.DM.WORK_REVIEW.LAST_WEEK | translate
         }}</mat-button-toggle>
+        <mat-button-toggle value="month">{{
+          T.DM.WORK_REVIEW.MONTH | translate
+        }}</mat-button-toggle>
+        <mat-button-toggle value="lastMonth">{{
+          T.DM.WORK_REVIEW.LAST_MONTH | translate
+        }}</mat-button-toggle>
       </mat-button-toggle-group>
     }
     @if (selectedTabIndex === 1) {
@@ -122,6 +128,7 @@
       <dm-work-review
         [day]="dayStr"
         [range]="reviewRange"
+        (openPeriod)="openReviewPeriod($event)"
       />
     }
     @if (selectedTabIndex === 1) {
