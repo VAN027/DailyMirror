@@ -6,6 +6,7 @@ export interface DisplayPreferences {
   navigation?: Record<string, boolean>;
   hideCompleted?: boolean;
   calendarView?: 'month' | 'week' | 'day';
+  appAliases?: Record<string, string>;
 }
 
 @Injectable({ providedIn: 'root' })

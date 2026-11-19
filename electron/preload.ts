@@ -54,6 +54,19 @@ const consumeJiraApi = createJiraPreloadApiConsumer(_invoke);
 
 const ea: ElectronAPI = {
   activityRecording: {
+    saveScreenshots: (enabled, intervalSeconds, displayId) =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'screenshots',
+        enabled,
+        intervalSeconds,
+        displayId,
+      }) as Promise<ActivityRecordingState>,
+    openScreenshotFolder: () =>
+      _invoke(IPC.ACTIVITY_RECORDING, { type: 'screenshot-folder' }) as Promise<void>,
+    getAppNames: (apps) =>
+      _invoke(IPC.ACTIVITY_RECORDING, { type: 'names', apps }) as Promise<
+        Record<string, string>
+      >,
     getState: () =>
       _invoke(IPC.ACTIVITY_RECORDING, {
         type: 'state',

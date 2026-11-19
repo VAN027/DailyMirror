@@ -50,4 +50,20 @@ export class ActivityRecordingService {
     this.state.set(await window.ea.activityRecording.chooseDirectory());
     this.failed.set(false);
   }
+  async saveScreenshots(
+    enabled: boolean,
+    intervalSeconds: number,
+    displayId: string,
+  ): Promise<void> {
+    this.state.set(
+      await window.ea.activityRecording.saveScreenshots(
+        enabled,
+        intervalSeconds,
+        displayId,
+      ),
+    );
+  }
+  async openScreenshotFolder(): Promise<void> {
+    await window.ea.activityRecording.openScreenshotFolder();
+  }
 }

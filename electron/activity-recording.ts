@@ -1,9 +1,12 @@
 import { app, dialog, ipcMain, IpcMainInvokeEvent, shell } from 'electron';
+import { getAppNames } from './activitywatch/app-names';
+import { createScreenshotRecorder } from './activitywatch/screenshots';
+import { screen } from 'electron';
 import { spawn, ChildProcess } from 'child_process';
 import { createServer, Server } from 'http';
 import { AddressInfo } from 'net';
 import { createInterface } from 'readline';
-import { existsSync, readFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, lstatSync } from 'fs';
 import { join, dirname, basename, isAbsolute } from 'path';
 import { getWin } from './main-window';
 import { writeSecretFile } from './secure-file';
@@ -44,6 +47,14 @@ let stopping = false;
 let starting: Promise<void> | undefined;
 let serial: Promise<unknown> = Promise.resolve();
 let allowQuit = false;
+let sample: ActivityRecordingState['sample'];
+const screenshots = createScreenshotRecorder(
+  () => {
+    assertActivityDirectory(dataRoot(), defaultDataRoot());
+    return dataRoot();
+  },
+  () => activityState(),
+);
 const configFile = (): string => join(app.getPath('userData'), 'activity-recording.json');
 const resourceRoot = (): string =>
   app.isPackaged
@@ -116,6 +127,12 @@ export const activityState = (): ActivityRecordingState => {
     excludedApps: [...value.excludedApps],
     available: available(),
     dataPath: dataRoot(),
+    sample,
+    screenshots: screenshots.get(),
+    displays: screen.getAllDisplays().map((display, index) => ({
+      id: String(display.id),
+      label: display.label || `Display ${index + 1}`,
+    })),
     status:
       phase === 'error' || phase === 'starting'
         ? phase
@@ -141,6 +158,8 @@ const resumeGap = (): void => {
   }
 };
 export const stopActivityRecording = async (): Promise<void> => {
+  screenshots.invalidate();
+  sample = undefined;
   stopping = true;
   const child = supervisor;
   supervisor = undefined;
@@ -193,7 +212,24 @@ const ensureService = async (): Promise<void> => {
     );
     const port = await freePort();
     upstream = `http://127.0.0.1:${port}`;
-    gateway = await createActivityGateway(upstream, load().excludedApps);
+    gateway = await createActivityGateway(
+      upstream,
+      load().excludedApps,
+      (name, at, excluded) => {
+        sample = {
+          app: name,
+          at,
+          receivedAt: Date.now(),
+          state: excluded
+            ? 'excluded'
+            : !name || name.toLowerCase() === 'unknown'
+              ? 'unknown'
+              : name.toLowerCase() === 'lockapp.exe'
+                ? 'locked'
+                : 'ok',
+        };
+      },
+    );
     const watcherPort = String(activityGatewayPort(gateway));
     const component = (
       name: string,
@@ -442,7 +478,7 @@ const clearData = async (): Promise<void> => {
     defaultId: 0,
     cancelId: 0,
     message:
-      '清除当前活动目录的全部记录及关联说明？任务和计时数据不会删除。此前更换目录时保留的旧副本不会清除。',
+      '清除当前活动目录的全部记录、关联说明及屏幕截图？任务和计时数据不会删除。此前更换目录时保留的旧副本不会清除。',
   });
   if (answer.response !== 1) return;
   pauseGap();
@@ -523,10 +559,23 @@ export const initActivityRecording = (): void => {
         throw new Error('ACTIVITY_SENDER');
       await app.whenReady();
       if (!record(request)) throw new Error('ACTIVITY_REQUEST');
+      if (request.type === 'names') return getAppNames(request.apps);
       const run = async (): Promise<unknown> => {
         switch (request.type) {
           case 'state':
             return activityState();
+          case 'screenshots':
+            screenshots.save(request);
+            return activityState();
+          case 'screenshot-folder': {
+            const directory = screenshots.get().path;
+            assertActivityDirectory(dataRoot(), defaultDataRoot());
+            if (existsSync(directory) && lstatSync(directory).isSymbolicLink())
+              throw new Error('SCREENSHOT_PATH');
+            mkdirSync(directory, { recursive: true });
+            if (await shell.openPath(directory)) throw new Error('SCREENSHOT_FOLDER');
+            return;
+          }
           case 'settings':
             return saveActivitySettings(request.settings);
           case 'day':
@@ -556,6 +605,7 @@ export const initActivityRecording = (): void => {
     },
   );
   void app.whenReady().then(() => {
+    screenshots.init();
     serial = serial
       .then(async () => {
         if (load().enabled) await ensureService();

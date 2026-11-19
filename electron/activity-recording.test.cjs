@@ -18,6 +18,47 @@ const event = (id, start, seconds, data) => ({
   data,
 });
 
+test('live samples require successful storage; rejected writes do not look healthy', async () => {
+  let fail = true;
+  const samples = [];
+  const upstream = http.createServer((_request, response) => {
+    response.writeHead(fail ? 500 : 200, { 'Content-Type': 'application/json' });
+    response.end('{}');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const gateway = await createActivityGateway(
+    `http://127.0.0.1:${upstream.address().port}`,
+    [],
+    (...args) => samples.push(args),
+  );
+  try {
+    const post = () =>
+      fetch(
+        `http://127.0.0.1:${activityGatewayPort(gateway)}/api/0/buckets/aw-watcher-window_test/heartbeat?pulsetime=2`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            timestamp: '2026-11-08T11:00:00Z',
+            duration: 0,
+            data: { app: 'et.exe', title: 'not retained' },
+          }),
+        },
+      );
+    await post();
+    assert.equal(samples.length, 0);
+    fail = false;
+    await post();
+    assert.deepEqual(samples, [['et.exe', Date.parse('2026-11-08T11:00:00Z'), false]]);
+  } finally {
+    gateway.closeAllConnections();
+    upstream.closeAllConnections();
+    await Promise.all([
+      new Promise((resolve) => gateway.close(resolve)),
+      new Promise((resolve) => upstream.close(resolve)),
+    ]);
+  }
+});
+
 test('timeline clips at day, AFK and pause boundaries without adding clocks', () => {
   const rows = activityTimeline(
     [event(1, 0, 60, { app: 'Excel.exe' })],

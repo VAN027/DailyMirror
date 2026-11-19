@@ -37,6 +37,66 @@
           </div>
         }
         <collapsible
+          [title]="T.DM.CAPTURE.TITLE | translate"
+          [isExpanded]="false"
+        >
+          <div class="activity-fields">
+            <p>{{ T.DM.CAPTURE.PRIVACY | translate }}</p>
+            <formly-field-mat-slide-toggle
+              [field]="{
+                formControl: screenshotEnabled,
+                props: { label: T.DM.CAPTURE.ENABLE | translate, disabled: busy() },
+              }"
+              (changed)="saveScreenshots()"
+            />
+            <mat-form-field
+              ><mat-label>{{ T.DM.CAPTURE.INTERVAL | translate }}</mat-label
+              ><input
+                matInput
+                type="number"
+                min="30"
+                max="3600"
+                step="1"
+                [(ngModel)]="captureInterval"
+            /></mat-form-field>
+            <mat-form-field
+              ><mat-label>{{ T.DM.CAPTURE.DISPLAY | translate }}</mat-label
+              ><mat-select [(ngModel)]="captureDisplay">
+                @for (display of state.displays || []; track display.id) {
+                  <mat-option [value]="display.id">{{ display.label }}</mat-option>
+                }
+              </mat-select></mat-form-field
+            >
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="busy() || captureInterval < 30 || captureInterval > 3600"
+              (click)="saveScreenshots()"
+            >
+              {{ T.G.SAVE | translate }}
+            </button>
+            <p>{{ T.DM.CAPTURE.PATH | translate }} {{ state.screenshots?.path }}</p>
+            <p>
+              {{ T.DM.CAPTURE.LAST_CAPTURE | translate }}
+              {{
+                state.screenshots?.lastSavedAt
+                  ? (state.screenshots!.lastSavedAt | date: 'yyyy-MM-dd HH:mm:ss')
+                  : '—'
+              }}
+            </p>
+            @if (state.screenshots?.error) {
+              <p role="alert">{{ T.DM.CAPTURE.ERROR | translate }}</p>
+            }
+            <button
+              mat-button
+              type="button"
+              (click)="openScreenshots()"
+            >
+              {{ T.DM.CAPTURE.OPEN | translate }}
+            </button>
+          </div>
+        </collapsible>
+        <collapsible
           class="activity-exclusions"
           [title]="T.DM.ACTIVITY.EXCLUDED | translate"
           [isExpanded]="false"

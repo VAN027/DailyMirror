@@ -7,10 +7,15 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormControl, FormsModule } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
+import { MatSelect, MatOption } from '@angular/material/select';
+import { MatDialog } from '@angular/material/dialog';
+import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
+import { firstValueFrom } from 'rxjs';
 import { TranslatePipe } from '@ngx-translate/core';
 import { interval } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -25,10 +30,13 @@ import { ActivityRecordingService } from './activity-recording.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
+    DatePipe,
     MatButton,
     MatFormField,
     MatLabel,
     MatInput,
+    MatSelect,
+    MatOption,
     TranslatePipe,
     CollapsibleComponent,
     FormlySlideToggleComponent,
@@ -44,6 +52,10 @@ export class ActivitySettingsComponent implements OnInit {
   readonly recorder = inject(ActivityRecordingService);
   readonly isExpanded = input(false);
   readonly enabled = new FormControl(false, { nonNullable: true });
+  readonly screenshotEnabled = new FormControl(false, { nonNullable: true });
+  captureInterval = 300;
+  captureDisplay = '';
+  private readonly _dialog = inject(MatDialog);
   readonly busy = signal(false);
   readonly directoryFailed = signal(false);
   readonly directoryChanged = signal(false);
@@ -61,6 +73,12 @@ export class ActivitySettingsComponent implements OnInit {
     await this.recorder.refresh();
     this.enabled.setValue(this.recorder.state()?.enabled ?? false);
     this.excluded = this.recorder.state()?.excludedApps.join('\n') ?? '';
+    this.screenshotEnabled.setValue(this.recorder.state()?.screenshots?.enabled ?? false);
+    this.captureInterval = this.recorder.state()?.screenshots?.intervalSeconds ?? 300;
+    this.captureDisplay =
+      this.recorder.state()?.screenshots?.displayId ||
+      this.recorder.state()?.displays?.[0]?.id ||
+      '';
   }
   statusKey(status: string): string {
     const keys: Record<string, string> = {
@@ -71,6 +89,56 @@ export class ActivitySettingsComponent implements OnInit {
       error: T.DM.ACTIVITY.STATUS_ERROR,
     };
     return keys[status] || T.DM.ACTIVITY.ERROR;
+  }
+  async saveScreenshots(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      if (
+        this.screenshotEnabled.value &&
+        (!this.recorder.state()?.screenshots?.enabled ||
+          this.captureDisplay !== this.recorder.state()?.screenshots?.displayId)
+      ) {
+        const confirmed = await firstValueFrom(
+          this._dialog
+            .open(DialogConfirmComponent, {
+              data: { title: T.DM.CAPTURE.TITLE, message: T.DM.CAPTURE.CONSENT },
+            })
+            .afterClosed(),
+        );
+        if (!confirmed) {
+          this.screenshotEnabled.setValue(
+            this.recorder.state()?.screenshots?.enabled ?? false,
+          );
+          return;
+        }
+      }
+      await this.recorder.saveScreenshots(
+        this.screenshotEnabled.value,
+        this.screenshotEnabled.value
+          ? this.captureInterval
+          : Number.isInteger(this.captureInterval) &&
+              this.captureInterval >= 30 &&
+              this.captureInterval <= 3600
+            ? this.captureInterval
+            : (this.recorder.state()?.screenshots?.intervalSeconds ?? 300),
+        this.captureDisplay,
+      );
+    } catch {
+      this.screenshotEnabled.setValue(
+        this.recorder.state()?.screenshots?.enabled ?? false,
+      );
+      this.recorder.failed.set(true);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  async openScreenshots(): Promise<void> {
+    try {
+      await this.recorder.openScreenshotFolder();
+    } catch {
+      this.recorder.failed.set(true);
+    }
   }
   async save(saveExclusions = false): Promise<void> {
     if (this.busy()) return;

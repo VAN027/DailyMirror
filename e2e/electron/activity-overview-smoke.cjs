@@ -173,11 +173,38 @@ const event = (start, minutes, data) => ({
     page.off('pageerror', onPickerError);
     assert.deepEqual(pickerErrors, []);
     await expect(overview.locator('.activity-metrics strong')).toHaveText([
-      '6h 40m',
-      '5h 10m',
-      '1h 10m',
+      '6小时40分钟',
+      '5小时10分钟',
+      '1小时10分钟',
+      '0分钟',
     ]);
-    await expect(overview.locator('.activity-caption')).toContainText('20m');
+    await expect(overview).toContainText('当前识别：');
+    const audit = overview
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: '核对一个时段', exact: true }) });
+    await audit.getByLabel('开始时间', { exact: true }).fill('08:30');
+    await audit.getByLabel('结束时间', { exact: true }).fill('10:30');
+    await expect(audit).toContainText('2h');
+    await expect(audit).toContainText('EXCEL.EXE');
+    await expect(overview.locator('.activity-caption')).toContainText('20分钟');
+    const appList = overview.locator('.activity-app');
+    await expect(appList).toContainText([
+      'Excel',
+      'Google Chrome',
+      'Visual Studio Code',
+      '微信',
+    ]);
+    await appList.getByRole('button', { name: 'Excel', exact: true }).click();
+    await page.locator('dialog-prompt input').fill('工作表格');
+    await page
+      .locator('dialog-prompt')
+      .getByRole('button', { name: '保存', exact: true })
+      .click();
+    await expect(
+      appList.getByRole('button', { name: '工作表格', exact: true }),
+    ).toBeVisible();
+    await expect(overview.locator('.activity-legend')).toContainText('工作表格');
+    await expect(overview.locator('.activity-entry')).toContainText('EXCEL.EXE');
     await expect(overview.locator('canvas')).toBeVisible();
     await expect(
       page.getByRole('tab', { name: '活动概览', exact: true }),
@@ -193,7 +220,7 @@ const event = (start, minutes, data) => ({
     await expect(overview.locator('.activity-note')).toHaveText('独立样例：整理售后数据');
     await page.getByRole('radio', { name: '近7天', exact: true }).click();
     await expect(overview.locator('.activity-metrics strong').first()).toHaveText(
-      '7h 40m',
+      '7小时40分钟',
     );
     await expect(
       overview.locator('h3').filter({ hasText: '每日应用分布' }),
@@ -201,11 +228,11 @@ const event = (start, minutes, data) => ({
     await expect(overview.locator('.activity-segment')).toHaveCount(7);
     await page.getByRole('radio', { name: '近30天', exact: true }).click();
     await expect(overview.locator('.activity-metrics strong').first()).toHaveText(
-      '9h 40m',
+      '9小时40分钟',
     );
     await page.getByRole('radio', { name: '当天', exact: true }).click();
     await expect(overview.locator('.activity-metrics strong').first()).toHaveText(
-      '6h 40m',
+      '6小时40分钟',
     );
     await page.getByText('更多', { exact: true }).click();
     await page.screenshot({
@@ -258,6 +285,26 @@ const event = (start, minutes, data) => ({
       page.getByRole('tab', { name: '时间与追踪', exact: true }),
     ).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.activity-section')).toBeVisible();
+    await page.getByText('定时截图', { exact: true }).click();
+    const capture = page.locator('dm-activity-settings');
+    await expect(capture.getByLabel('截图间隔（秒）', { exact: true })).toHaveValue(
+      '300',
+    );
+    await capture.getByLabel('截图间隔（秒）', { exact: true }).fill('60');
+    const capturePanel = page
+      .locator('collapsible')
+      .filter({ has: page.getByLabel('截图间隔（秒）', { exact: true }) })
+      .last();
+    await capturePanel.getByRole('button', { name: '保存', exact: true }).click();
+    const captureState = await page.evaluate(() =>
+      window.ea.activityRecording.getState(),
+    );
+    assert.equal(captureState.screenshots.enabled, false);
+    assert.equal(captureState.screenshots.intervalSeconds, 60);
+    assert.ok(
+      !fs.existsSync(captureState.screenshots.path),
+      'No real screen should be captured in this UI test',
+    );
     console.log(
       JSON.stringify({
         packagedDesktop: true,

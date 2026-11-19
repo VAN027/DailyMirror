@@ -17,7 +17,9 @@ import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatSelect, MatOption } from '@angular/material/select';
 import { TranslatePipe } from '@ngx-translate/core';
-import { interval } from 'rxjs';
+import { interval, firstValueFrom } from 'rxjs';
+import { MatDialog } from '@angular/material/dialog';
+import { DialogPromptComponent } from '../../ui/dialog-prompt/dialog-prompt.component';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { DateService } from '../../core/date/date.service';
 import { LazyChartComponent } from '../metric/lazy-chart/lazy-chart.component';
@@ -37,6 +39,8 @@ import {
 } from '../../../../electron/shared-with-frontend/activity-recording.model';
 import { ActivityRecordingService } from './activity-recording.service';
 import { T } from '../../t.const';
+import { DisplayPreferencesService } from './display-preferences.service';
+import { activityAppLabel, activityColorIndex } from './activity-app-name.util';
 
 @Component({
   selector: 'dm-activity-timeline',
@@ -65,6 +69,57 @@ export class ActivityTimelineComponent {
   private readonly _theme = inject(GlobalThemeService);
   private readonly _host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly _translate = inject(TranslateService);
+  private readonly _display = inject(DisplayPreferencesService);
+  readonly appNames = signal<Record<string, string>>({});
+  private readonly _dialog = inject(MatDialog);
+  readonly nameFailed = signal(false);
+  readonly now = signal(Date.now());
+  readonly auditFrom = signal('');
+  readonly auditTo = signal('');
+  readonly audit = computed(() => {
+    if (
+      !/^\d{2}:\d{2}$/.test(this.auditFrom()) ||
+      !/^\d{2}:\d{2}$/.test(this.auditTo()) ||
+      this.auditTo() <= this.auditFrom()
+    )
+      return null;
+    const start = new Date(`${this.day()}T${this.auditFrom()}:00`).getTime();
+    const end = new Date(`${this.day()}T${this.auditTo()}:00`).getTime();
+    const summary = summarizeActivity(this.slices(), {
+      start,
+      end,
+      dayStart: start,
+      buckets: [{ start, end }],
+    });
+    return { ...summary, missing: Math.max(0, end - start - summary.total) };
+  });
+  readonly liveName = computed(() =>
+    activityAppLabel(
+      this.recorder.state()?.sample?.app || '',
+      this.appNames(),
+      this._display.preferences().appAliases ?? {},
+    ),
+  );
+  readonly liveStatus = computed(() => {
+    const state = this.recorder.state();
+    if (!state?.enabled) return T.DM.ACTIVITY.OFF;
+    if (state.paused) return T.DM.ACTIVITY.PAUSED;
+    if (state.status === 'starting') return T.DM.ACTIVITY.STARTING;
+    if (state.status !== 'recording') return T.DM.ACTIVITY.STATUS_ERROR;
+    if (
+      !state.sample ||
+      this.now() - state.sample.receivedAt > 10000 ||
+      Math.abs(this.now() - state.sample.at) > 10000
+    )
+      return T.DM.CAPTURE.STALE;
+    return state.sample.state === 'excluded'
+      ? T.DM.CAPTURE.EXCLUDED
+      : state.sample.state === 'locked'
+        ? T.DM.CAPTURE.LOCKED
+        : state.sample.state === 'unknown'
+          ? T.DM.CAPTURE.UNKNOWN
+          : T.DM.ACTIVITY.RECORDING;
+  });
   readonly day = input.required<string>();
   readonly days = input<ActivityRangeDays>(1);
   readonly taskTime = input(0);
@@ -90,11 +145,14 @@ export class ActivityTimelineComponent {
     this._theme.isDarkTheme();
     const style = getComputedStyle(this._host.nativeElement);
     return this.summary().apps.map((app) => {
-      if (!this._colors.has(app.app))
-        this._colors.set(app.app, this._tokens[this._colors.size % this._tokens.length]);
-      const token = this._colors.get(app.app)!;
+      const token = this._tokens[activityColorIndex(app.app)];
       return {
         ...app,
+        name: activityAppLabel(
+          app.app,
+          this.appNames(),
+          this._display.preferences().appAliases ?? {},
+        ),
         color: `var(${token})`,
         canvasColor: style.getPropertyValue(token).trim(),
       };
@@ -125,6 +183,15 @@ export class ActivityTimelineComponent {
               (this.period().end - this.period().dayStart)) *
             100,
           color: this.apps().find((app) => app.app === slice.app)?.color,
+          name:
+            slice.app.toLowerCase() === 'lockapp.exe'
+              ? this._translate.instant(T.DM.CAPTURE.LOCKED)
+              : this.apps().find((app) => app.app === slice.app)?.name || slice.app,
+          displayColor:
+            !this.showAllApps() &&
+            !this.visibleApps().some((app) => app.app === slice.app)
+              ? 'var(--text-color-muted)'
+              : this.apps().find((app) => app.app === slice.app)?.color,
         };
       }),
   );
@@ -143,7 +210,7 @@ export class ActivityTimelineComponent {
     const apps = this.apps();
     const scale = this.days() === 1 ? 60000 : 3600000;
     const datasets = apps.slice(0, 6).map((app) => ({
-      label: app.app,
+      label: app.name,
       data: app.buckets.map((value) => value / scale),
       backgroundColor: app.canvasColor,
     }));
@@ -195,7 +262,7 @@ export class ActivityTimelineComponent {
         tooltip: {
           callbacks: {
             label: (context) =>
-              `${context.dataset.label}: ${this.duration(Number(context.raw) * scale)}`,
+              `${context.dataset.label}${this.apps()[context.datasetIndex] && context.datasetIndex < 6 ? ' (' + this.apps()[context.datasetIndex].app + ')' : ''}: ${this.precise(Number(context.raw) * scale)}`,
           },
         },
       },
@@ -209,7 +276,6 @@ export class ActivityTimelineComponent {
     '--palette-primary-300',
     '--palette-accent-300',
   ];
-  private readonly _colors = new Map<string, string>();
   taskId: string | null = null;
   note = '';
   private _generation = 0;
@@ -230,9 +296,68 @@ export class ActivityTimelineComponent {
         if (!this.editing() && this.days() === 1 && this.day() === this._date.todayStr())
           void this.load();
       });
+    interval(5000)
+      .pipe(takeUntilDestroyed(this._destroy))
+      .subscribe(() => {
+        this.now.set(Date.now());
+        if (this.recorder.available) void this.recorder.refresh();
+      });
   }
   duration(ms: number): string {
-    return msToString(ms, true, true) || '0m';
+    const minutes = Math.floor(ms / 60000);
+    if (ms > 0 && minutes === 0)
+      return this._translate.instant(T.DM.ACTIVITY.LESS_MINUTE);
+    return [
+      minutes >= 60
+        ? this._translate.instant(T.DM.ACTIVITY.DURATION_HOURS, {
+            count: Math.floor(minutes / 60),
+          })
+        : '',
+      minutes % 60 || minutes === 0
+        ? this._translate.instant(T.DM.ACTIVITY.DURATION_MINUTES, { count: minutes % 60 })
+        : '',
+    ]
+      .filter(Boolean)
+      .join(this._translate.currentLang?.startsWith('zh') ? '' : ' ');
+  }
+  precise(ms: number): string {
+    return msToString(ms, true, true) || '0s';
+  }
+  async rename(app: string): Promise<void> {
+    this.nameFailed.set(false);
+    const alias: unknown = await firstValueFrom(
+      this._dialog
+        .open(DialogPromptComponent, {
+          data: {
+            message: T.DM.ACTIVITY.ALIAS_HINT,
+            placeholder: T.DM.ACTIVITY.APP_LABEL,
+            txtValue: activityAppLabel(
+              app,
+              this.appNames(),
+              this._display.preferences().appAliases ?? {},
+            ),
+          },
+        })
+        .afterClosed(),
+    );
+    if (alias === undefined) return;
+    if (
+      typeof alias !== 'string' ||
+      alias.trim().length > 100 ||
+      /[\x00-\x1f]/.test(alias)
+    ) {
+      this.nameFailed.set(true);
+      return;
+    }
+    try {
+      const appAliases = { ...this._display.preferences().appAliases };
+      const key = app.toLowerCase();
+      if (alias.trim()) appAliases[key] = alias.trim();
+      else delete appAliases[key];
+      this._display.update({ appAliases });
+    } catch {
+      this.nameFailed.set(true);
+    }
   }
   async load(day = this.day()): Promise<void> {
     if (!this.recorder.available || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
@@ -250,6 +375,14 @@ export class ActivityTimelineComponent {
       this.annotations.set(result.annotations ?? {});
       this.truncated.set(result.truncated);
       this.failed.set(false);
+      const apps = [...new Set(result.slices.map((slice) => slice.app))];
+      void window.ea?.activityRecording
+        ?.getAppNames?.(apps)
+        .then((names) => {
+          if (!this._destroy.destroyed && generation === this._generation)
+            this.appNames.set(names);
+        })
+        .catch(() => undefined);
     } catch {
       if (generation === this._generation && !this._destroy.destroyed)
         this.failed.set(true);

@@ -54,6 +54,8 @@ export const summarizeActivity = (
   active: number;
   afk: number;
   unknown: number;
+  locked: number;
+  foreground: number;
 } => {
   const slices: ActivitySlice[] = [];
   let cursor = period.start;
@@ -77,8 +79,13 @@ export const summarizeActivity = (
   let active = 0;
   let afk = 0;
   let unknown = 0;
+  let locked = 0;
   for (const slice of slices) {
     const duration = slice.end - slice.start;
+    if (slice.app.toLowerCase() === 'lockapp.exe') {
+      locked += duration;
+      continue;
+    }
     if (slice.afk === true) afk += duration;
     else if (slice.afk === false) active += duration;
     else unknown += duration;
@@ -100,7 +107,9 @@ export const summarizeActivity = (
     apps: [...byApp.values()].sort(
       (a, b) => b.duration - a.duration || a.app.localeCompare(b.app),
     ),
-    total: active + afk + unknown,
+    total: active + afk + unknown + locked,
+    foreground: active + afk + unknown,
+    locked,
     active,
     afk,
     unknown,

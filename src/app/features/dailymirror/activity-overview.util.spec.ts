@@ -2,6 +2,34 @@ import { activityPeriod, summarizeActivity } from './activity-overview.util';
 import { ActivitySlice } from '../../../../electron/shared-with-frontend/activity-recording.model';
 
 describe('activity overview aggregation', () => {
+  it('separates lock-screen records without deleting them or ranking them as applications', () => {
+    const period = activityPeriod('2026-11-06', 1, 0);
+    const summary = summarizeActivity(
+      [
+        {
+          id: 'locked',
+          app: 'LockApp.exe',
+          start: period.start,
+          end: period.start + 60000,
+          afk: false,
+        },
+        {
+          id: 'wps',
+          app: 'et.exe',
+          start: period.start + 60000,
+          end: period.start + 120000,
+          afk: false,
+        },
+      ],
+      period,
+    );
+    expect(summary.total).toBe(120000);
+    expect(summary.locked).toBe(60000);
+    expect(summary.foreground).toBe(60000);
+    expect(summary.active).toBe(60000);
+    expect(summary.apps.map((entry) => entry.app)).toEqual(['et.exe']);
+    expect(summary.slices.length).toBe(2);
+  });
   const hour = 3600000;
   const halfHour = hour / 2;
   const oneAndHalfHours = hour * 1.5;

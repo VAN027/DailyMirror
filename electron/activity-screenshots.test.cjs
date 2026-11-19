@@ -1,0 +1,115 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+require('ts-node').register({
+  transpileOnly: true,
+  preferTsExts: true,
+  compilerOptions: { target: 'es2022' },
+});
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-capture-test-'));
+const listeners = new Map();
+let captures = 0;
+const original = Module._load;
+Module._load = function (name, parent, ...rest) {
+  if (name === 'electron')
+    return {
+      app: { getPath: () => directory, on: () => undefined },
+      powerMonitor: {
+        on: (event, handler) => listeners.set(event, handler),
+        getSystemIdleState: () => 'active',
+      },
+      screen: {
+        getAllDisplays: () => [
+          { id: 1, size: { width: 800, height: 600 }, scaleFactor: 1 },
+        ],
+      },
+      desktopCapturer: {
+        getSources: async () => {
+          captures++;
+          return [
+            {
+              display_id: '1',
+              thumbnail: {
+                isEmpty: () => false,
+                toJPEG: () => Buffer.from('fixture-image'),
+              },
+            },
+          ];
+        },
+      },
+    };
+  if (name === 'electron-log/main') return { warn: () => {} };
+  return original.call(this, name, parent, ...rest);
+};
+const {
+  screenshotSettings,
+  canCapture,
+  createScreenshotRecorder,
+} = require('./activitywatch/screenshots.ts');
+Module._load = original;
+test.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+const state = () => ({
+  enabled: true,
+  paused: false,
+  status: 'recording',
+  sample: { state: 'ok', app: 'et.exe', at: Date.now(), receivedAt: Date.now() },
+});
+test('validates intervals and requires fresh, unexcluded foreground samples', () => {
+  for (const intervalSeconds of [0, 29, 30.5, 3601, NaN])
+    assert.throws(() =>
+      screenshotSettings({ enabled: true, intervalSeconds, displayId: '1' }),
+    );
+  assert.equal(
+    screenshotSettings({ enabled: false, intervalSeconds: 300, displayId: '' }).enabled,
+    false,
+  );
+  assert.equal(canCapture(state(), Date.now()), true);
+  for (const change of [
+    { paused: true },
+    { enabled: false },
+    { status: 'error' },
+    { sample: { ...state().sample, state: 'excluded' } },
+    { sample: { ...state().sample, state: 'locked' } },
+    { sample: { ...state().sample, receivedAt: Date.now() - 15000 } },
+  ])
+    assert.equal(canCapture({ ...state(), ...change }, Date.now()), false);
+});
+test('defaults off and captures only an explicitly enabled display; lock stops capture', async () => {
+  const set = global.setTimeout,
+    clear = global.clearTimeout;
+  let tick;
+  global.setTimeout = (handler) => {
+    tick = handler;
+    return 1;
+  };
+  global.clearTimeout = () => undefined;
+  try {
+    const recorder = createScreenshotRecorder(() => directory, state);
+    recorder.init();
+    assert.equal(recorder.get().enabled, false);
+    assert.equal(tick, undefined);
+    recorder.save({ enabled: true, intervalSeconds: 30, displayId: '1' });
+    tick();
+    for (let i = 0; i < 100 && !recorder.get().lastSavedAt; i++)
+      await new Promise((resolve) => set(resolve, 10));
+    assert.ok(recorder.get().lastSavedAt);
+    assert.equal(fs.readdirSync(path.join(directory, 'screenshots')).length, 1);
+    const count = captures;
+    listeners.get('lock-screen')();
+    tick();
+    await new Promise((resolve) => set(resolve, 20));
+    assert.equal(captures, count);
+    recorder.save({ enabled: false, intervalSeconds: 30, displayId: '1' });
+    assert.equal(
+      JSON.parse(fs.readFileSync(path.join(directory, 'screenshot-recording.json')))
+        .enabled,
+      false,
+    );
+  } finally {
+    global.setTimeout = set;
+    global.clearTimeout = clear;
+  }
+});

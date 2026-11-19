@@ -14,6 +14,7 @@ export const safeAppName = (value: unknown): string =>
 export const createActivityGateway = async (
   upstream: string,
   excludedApps: string[],
+  onSample?: (app: string, at: number, excluded: boolean) => void,
 ): Promise<Server> => {
   const excluded = new Set(excludedApps.map((name) => name.toLowerCase()));
   let chainBroken = true;
@@ -58,6 +59,7 @@ export const createActivityGateway = async (
       const input = JSON.parse(body) as Record<string, unknown>;
       let payload: unknown;
       let suffix = '';
+      let sample: { app: string; at: number; excluded: boolean } | undefined;
       if (!match[3]) {
         payload = {
           client: 'DailyMirror',
@@ -80,7 +82,16 @@ export const createActivityGateway = async (
         }
         const data = input.data as Record<string, unknown>;
         const app = safeAppName(data.app);
+        if (kind === 'window') {
+          const durationMs = input.duration * 1000;
+          sample = {
+            app,
+            at: Date.parse(input.timestamp) + durationMs,
+            excluded: !app || excluded.has(app.toLowerCase()),
+          };
+        }
         if (kind === 'window' && (!app || excluded.has(app.toLowerCase()))) {
+          if (sample) onSample?.(sample.app, sample.at, true);
           chainBroken = true;
           send(200, { id: 0, timestamp: input.timestamp, duration: 0, data: {} });
           return;
@@ -108,6 +119,7 @@ export const createActivityGateway = async (
         signal: AbortSignal.timeout(5000),
       });
       if (result.ok && kind === 'window' && match[3]) chainBroken = false;
+      if (result.ok && sample) onSample?.(sample.app, sample.at, sample.excluded);
       send(result.status, result.ok ? await result.json() : {});
     } catch {
       if (!response.headersSent) send(503, {});

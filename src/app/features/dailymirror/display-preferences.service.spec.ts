@@ -25,6 +25,17 @@ describe('DailyMirror display preferences', () => {
     service.pin('dm-review', true);
     expect(new DisplayPreferencesService().isPinned('dm-review')).toBeTrue();
   });
+  it('persists app labels without changing navigation or other preferences', () => {
+    const service = new DisplayPreferencesService();
+    service.update({
+      calendarView: 'week',
+      appAliases: { ['msedge.exe']: '工作浏览器' },
+    });
+    const restored = new DisplayPreferencesService();
+    expect(restored.preferences().appAliases?.['msedge.exe']).toBe('工作浏览器');
+    expect(restored.preferences().calendarView).toBe('week');
+    expect(restored.isPinned('dm-calendar')).toBeTrue();
+  });
   it('restores navigation without resetting other preferences', () => {
     const service = new DisplayPreferencesService();
     service.pin('dm-review', true);

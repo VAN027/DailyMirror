@@ -874,7 +874,8 @@ const appMinimizeHandler = (app: App): void => {
     // TODO find reason for the typing error
     // @ts-ignore
     mainWin.on('minimize', (event: Event) => {
-      if (getIsMinimizeToTray()) {
+      // Windows' minimize button must retain a taskbar entry; closing may still hide to tray.
+      if (process.platform !== 'win32' && getIsMinimizeToTray()) {
         const indicator = ensureIndicator();
         if (!indicator) {
           return;

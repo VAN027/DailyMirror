@@ -3590,7 +3590,7 @@
     "ACTIVITY": {
       "TITLE": "Activity recording",
       "ENABLE": "Automatically record computer activity",
-      "PRIVACY": "Stored on this device only. Records application names, time intervals and AFK signals. No window titles, URLs, file paths, screenshots or AI uploads. Pausing stops collection; task timing is independent.",
+      "PRIVACY": "Application statistics stay on this device and do not record window titles, URLs, file paths or screenshots. Separately enabled scheduled screenshots save the selected full display locally. Neither feature uploads to AI. Pausing stops collection; task timing is independent.",
       "UNAVAILABLE": "Available in the Windows desktop app with the bundled recording components. Restart after updating the desktop app.",
       "STATUS": "Status:",
       "OFF": "Off",
@@ -3624,7 +3624,7 @@
       "INTRO": "Automatically leave activity clues to review how you spent your day.",
       "STATUS_ERROR": "Recording issue",
       "PRIVACY_SHORT": "Stored only on this device. Not sent to AI.",
-      "RECORDED_SCOPE": "Records app names, intervals and idle clues, without window titles, URLs, file paths or screenshots. Activity and task time are independent.",
+      "RECORDED_SCOPE": "Application statistics record names, intervals and idle clues. Scheduled screenshots are a separate opt-in feature that saves full-display images locally and pauses with activity recording.",
       "EXCLUDED_COUNT": "{{count}} apps",
       "NOT_SET": "Not set",
       "DATA_MANAGEMENT": "Data management",
@@ -3658,7 +3658,15 @@
       "WEEK": "Last 7 days",
       "MONTH": "Last 30 days",
       "SETTINGS": "Recording settings",
-      "LOADING": "Loading activity records…"
+      "LOADING": "Loading activity records…",
+      "RAW_APP": "Program:",
+      "RENAME_APP": "Edit display name",
+      "APP_LABEL": "Application name",
+      "ALIAS_HINT": "Only changes the display name on this device; records and app totals stay separate. Clear the name to restore automatic identification. Maximum 100 characters.",
+      "ALIAS_ERROR": "Could not save the name. Use up to 100 characters and try again.",
+      "LESS_MINUTE": "Less than 1 minute",
+      "DURATION_HOURS": "{{count}}h",
+      "DURATION_MINUTES": "{{count}}m"
     },
     "WORK_REVIEW": {
       "TAB": "Review",
@@ -3715,6 +3723,33 @@
       "SAVE_ERROR": "Could not save. Keep this page open, copy or export your records, then retry.",
       "COPIED": "Report copied.",
       "COPY_ERROR": "Could not copy. Try exporting your records."
+    },
+    "CAPTURE": {
+      "TITLE": "Scheduled screenshots",
+      "ENABLE": "Save screenshots periodically",
+      "INTERVAL": "Screenshot interval (seconds)",
+      "DISPLAY": "Display to capture",
+      "PRIVACY": "Off by default. Saves the selected display in full to this device as JPEG, at the chosen interval. Requires application recording enabled and fresh, unexcluded foreground samples. Pauses with activity recording, on lock/suspend or unknown state. No AI upload. Screenshots may contain sensitive content; exclusion rules are not an absolute privacy guarantee. Files are retained until you delete them; monitor disk usage.",
+      "CONSENT": "Enable periodic full-display screenshots? All visible content on the chosen display may be saved locally, including documents, chats and notifications. No screenshots are sent to AI. Use the pause/disable control before sensitive work. Screenshots follow the activity recording state and are stored until manually deleted.",
+      "PATH": "Screenshot folder:",
+      "LAST_CAPTURE": "Last saved:",
+      "OPEN": "Open screenshot folder",
+      "ERROR": "Screenshot failed. Check display availability, permissions, folder access and free disk space.",
+      "STALE": "No fresh sample / interrupted",
+      "CURRENT": "Recognized application:",
+      "LAST_SAMPLE": "Latest sample:",
+      "EXCLUDED": "Application excluded",
+      "LOCKED": "Locked screen",
+      "UNKNOWN": "Application unidentified",
+      "FOREGROUND": "Recorded foreground time",
+      "IDLE": "No input detected",
+      "AUDIT": "Check a time period",
+      "AUDIT_HINT": "Compare original app records for the selected calendar day; times are local and must be within one day. Missing coverage is not assigned to another app. Raw process names distinguish apps with identical display labels.",
+      "FROM": "Start",
+      "TO": "End",
+      "COVERED": "Recorded:",
+      "MISSING": "Not covered:",
+      "SOURCE": "Source: automatic application samples. Task links and notes are manual annotations."
     }
   }
 }

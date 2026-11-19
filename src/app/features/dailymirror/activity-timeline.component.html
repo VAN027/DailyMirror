@@ -2,18 +2,34 @@
   @if (unavailable()) {
     <p>{{ T.DM.ACTIVITY.UNAVAILABLE | translate }}</p>
   } @else {
+    <div
+      class="activity-card"
+      role="status"
+    >
+      {{ liveStatus() | translate }} · {{ T.DM.CAPTURE.CURRENT | translate }}
+      {{ liveName() || '—' }}
+      @if (recorder.state()?.sample; as sample) {
+        · {{ T.DM.CAPTURE.LAST_SAMPLE | translate }} {{ sample.at | date: 'HH:mm:ss' }}
+      }
+    </div>
     <div class="activity-metrics">
       <section class="activity-card">
-        <p>{{ T.DM.ACTIVITY.FOREGROUND | translate }}</p>
-        <strong>{{ loading() || failed() ? '—' : duration(summary().total) }}</strong>
+        <p>{{ T.DM.CAPTURE.FOREGROUND | translate }}</p>
+        <strong>{{
+          loading() || failed() ? '—' : duration(summary().foreground)
+        }}</strong>
       </section>
       <section class="activity-card">
         <p>{{ T.DM.ACTIVITY.ACTIVE | translate }}</p>
         <strong>{{ loading() || failed() ? '—' : duration(summary().active) }}</strong>
       </section>
       <section class="activity-card">
-        <p>{{ T.DM.ACTIVITY.AFK | translate }}</p>
+        <p>{{ T.DM.CAPTURE.IDLE | translate }}</p>
         <strong>{{ loading() || failed() ? '—' : duration(summary().afk) }}</strong>
+      </section>
+      <section class="activity-card">
+        <p>{{ T.DM.CAPTURE.LOCKED | translate }}</p>
+        <strong>{{ loading() || failed() ? '—' : duration(summary().locked) }}</strong>
       </section>
     </div>
     <div class="activity-caption">
@@ -51,7 +67,7 @@
     @if (!loading() && !failed() && !summary().apps.length) {
       <p class="activity-card">{{ T.DM.ACTIVITY.EMPTY | translate }}</p>
     }
-    @if (summary().apps.length && !failed()) {
+    @if (summary().slices.length && !failed()) {
       <div class="activity-charts">
         <section
           class="activity-card"
@@ -64,7 +80,14 @@
                 class="activity-app"
                 role="listitem"
               >
-                <span>{{ app.app }}</span>
+                <button
+                  mat-button
+                  type="button"
+                  [title]="app.app"
+                  (click)="rename(app.app)"
+                >
+                  {{ app.name }}
+                </button>
                 <div
                   class="activity-bar"
                   aria-hidden="true"
@@ -74,7 +97,7 @@
                     [style.background]="app.color"
                   ></span>
                 </div>
-                <span>{{ duration(app.duration) }}</span>
+                <span [title]="precise(app.duration)">{{ duration(app.duration) }}</span>
               </div>
             }
           </div>
@@ -108,6 +131,36 @@
           />
         </section>
       </div>
+      <section class="activity-card">
+        <h3>{{ T.DM.CAPTURE.AUDIT | translate }}</h3>
+        <p>{{ T.DM.CAPTURE.AUDIT_HINT | translate }}</p>
+        <mat-form-field
+          ><mat-label>{{ T.DM.CAPTURE.FROM | translate }}</mat-label
+          ><input
+            matInput
+            type="time"
+            [ngModel]="auditFrom()"
+            (ngModelChange)="auditFrom.set($event)"
+        /></mat-form-field>
+        <mat-form-field
+          ><mat-label>{{ T.DM.CAPTURE.TO | translate }}</mat-label
+          ><input
+            matInput
+            type="time"
+            [ngModel]="auditTo()"
+            (ngModelChange)="auditTo.set($event)"
+        /></mat-form-field>
+        @if (audit(); as result) {
+          <p>
+            {{ T.DM.CAPTURE.COVERED | translate }} {{ precise(result.total) }} ·
+            {{ T.DM.CAPTURE.MISSING | translate }} {{ precise(result.missing) }} ·
+            {{ T.DM.CAPTURE.LOCKED | translate }} {{ precise(result.locked) }}
+          </p>
+          @for (app of result.apps; track app.app) {
+            <p>{{ app.app }} · {{ precise(app.duration) }}</p>
+          }
+        }
+      </section>
       <section class="activity-card activity-timeline">
         <h3>{{ T.DM.ACTIVITY.TIMELINE | translate }} · {{ day() }}</h3>
         <p>{{ T.DM.ACTIVITY.SELECT_SEGMENT | translate }}</p>
@@ -124,15 +177,26 @@
                 [disabled]="saving()"
                 [style.left.%]="slice.left"
                 [style.width.%]="slice.width"
-                [style.background]="slice.color"
+                [style.background]="slice.displayColor"
                 [attr.tabindex]="slice.id === selected()?.id ? 0 : -1"
+                [title]="
+                  slice.name +
+                  ' · ' +
+                  (slice.start | date: 'HH:mm') +
+                  '–' +
+                  (slice.end | date: 'HH:mm') +
+                  ' · ' +
+                  precise(slice.end - slice.start) +
+                  ' · ' +
+                  slice.app
+                "
                 [attr.aria-pressed]="slice.id === selected()?.id"
                 [attr.aria-label]="
                   (slice.start | date: 'HH:mm') +
                   '–' +
                   (slice.end | date: 'HH:mm') +
                   ' ' +
-                  slice.app +
+                  slice.name +
                   ' ' +
                   duration(slice.end - slice.start)
                 "
@@ -151,13 +215,22 @@
             }
           </div>
           <div class="activity-legend">
-            @for (app of apps(); track app.app) {
+            @if (apps().length > 6 && !showAllApps()) {
               <span
+                ><i
+                  style="background: var(--text-color-muted)"
+                  aria-hidden="true"
+                ></i
+                >{{ T.DM.ACTIVITY.OTHER_APPS | translate }}</span
+              >
+            }
+            @for (app of visibleApps(); track app.app) {
+              <span [title]="app.app"
                 ><i
                   [style.background]="app.color"
                   aria-hidden="true"
                 ></i
-                >{{ app.app }}</span
+                >{{ app.name }}</span
               >
             }
             <span
@@ -168,12 +241,25 @@
               >{{ T.DM.ACTIVITY.NO_RECORD | translate }}</span
             >
           </div>
+          @if (apps().length > 6) {
+            <button
+              mat-button
+              type="button"
+              (click)="showAllApps.set(!showAllApps())"
+            >
+              {{
+                (showAllApps() ? T.DM.ACTIVITY.SHOW_LESS : T.DM.ACTIVITY.SHOW_ALL)
+                  | translate
+              }}
+            </button>
+          }
           @if (selected(); as slice) {
             <div class="activity-entry">
+              <p>{{ T.DM.CAPTURE.SOURCE | translate }}</p>
               <div class="activity-heading">
                 <strong
                   >{{ slice.start | date: 'HH:mm' }}–{{ slice.end | date: 'HH:mm' }}　{{
-                    slice.app
+                    slice.name
                   }}　{{ duration(slice.end - slice.start) }}</strong
                 >
                 <span>{{
@@ -193,6 +279,17 @@
                   {{ T.DM.ACTIVITY.ANNOTATE | translate }}
                 </button>
               </div>
+              <p class="activity-period">
+                {{ T.DM.ACTIVITY.RAW_APP | translate }} {{ slice.app }} ·
+                {{ precise(slice.end - slice.start) }}
+                <button
+                  mat-button
+                  type="button"
+                  (click)="rename(slice.app)"
+                >
+                  {{ T.DM.ACTIVITY.RENAME_APP | translate }}
+                </button>
+              </p>
               @if (slice.annotation?.taskId) {
                 <p>
                   {{ T.DM.ACTIVITY.LINKED | translate }}
@@ -272,6 +369,9 @@
           <p>{{ T.DM.ACTIVITY.EMPTY_DAY | translate }}</p>
         }
       </section>
+    }
+    @if (nameFailed()) {
+      <p role="alert">{{ T.DM.ACTIVITY.ALIAS_ERROR | translate }}</p>
     }
     <p class="activity-period">{{ T.DM.ACTIVITY.EVIDENCE | translate }}</p>
   }

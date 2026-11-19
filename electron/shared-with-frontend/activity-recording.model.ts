@@ -4,6 +4,21 @@ export interface ActivityRecordingSettings {
   excludedApps: string[];
 }
 export interface ActivityRecordingState extends ActivityRecordingSettings {
+  sample?: {
+    app: string;
+    at: number;
+    receivedAt: number;
+    state: 'ok' | 'excluded' | 'unknown' | 'locked';
+  };
+  screenshots?: {
+    enabled: boolean;
+    intervalSeconds: number;
+    displayId: string;
+    path: string;
+    lastSavedAt?: number;
+    error: boolean;
+  };
+  displays?: { id: string; label: string }[];
   available: boolean;
   status: 'off' | 'starting' | 'recording' | 'paused' | 'error';
   dataPath: string;
@@ -27,6 +42,9 @@ export interface ActivityDay {
 }
 export type ActivityRecordingRequest =
   | { type: 'state' }
+  | { type: 'names'; apps: string[] }
+  | { type: 'screenshots'; enabled: boolean; intervalSeconds: number; displayId: string }
+  | { type: 'screenshot-folder' }
   | { type: 'settings'; settings: ActivityRecordingSettings }
   | { type: 'day'; start: number; end: number }
   | { type: 'annotate'; id: string; annotation: ActivityAnnotation }
@@ -36,6 +54,13 @@ export type ActivityRecordingRequest =
   | { type: 'directory' };
 export interface ActivityRecordingApi {
   getState(): Promise<ActivityRecordingState>;
+  getAppNames(apps: string[]): Promise<Record<string, string>>;
+  saveScreenshots(
+    enabled: boolean,
+    intervalSeconds: number,
+    displayId: string,
+  ): Promise<ActivityRecordingState>;
+  openScreenshotFolder(): Promise<void>;
   saveSettings(settings: ActivityRecordingSettings): Promise<ActivityRecordingState>;
   getDay(start: number, end: number): Promise<ActivityDay>;
   annotate(id: string, annotation: ActivityAnnotation): Promise<void>;
