@@ -1,12 +1,14 @@
 import { DisplayPreferencesService } from '../../features/dailymirror/display-preferences.service';
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { map } from 'rxjs/operators';
 import { Store } from '@ngrx/store';
 import { MatDialog } from '@angular/material/dialog';
 
 import { WorkContextType } from '../../features/work-context/work-context.model';
 import { WorkContextService } from '../../features/work-context/work-context.service';
 import { TagService } from '../../features/tag/tag.service';
+import { SYSTEM_TAG_IDS } from '../../features/tag/tag.const';
 import { ShepherdService } from '../../features/shepherd/shepherd.service';
 import { TourId } from '../../features/shepherd/shepherd-steps.const';
 import { T } from '../../t.const';
@@ -38,6 +40,8 @@ import { GlobalConfigService } from '../../features/config/global-config.service
 import { AppFeaturesConfig } from '../../features/config/global-config.model';
 import { SnackService } from '../../core/snack/snack.service';
 import { IS_DONATION_UI_RESTRICTED } from '../../app.constants';
+
+const DM_MORE_EXPANDED_KEY = 'DAILYMIRROR_NAV_MORE_EXPANDED';
 
 @Injectable({
   providedIn: 'root',
@@ -86,9 +90,13 @@ export class MagicNavConfigService {
     this._store.select(selectArchivedProjects),
     { initialValue: [] },
   );
-  private readonly _tags = toSignal(this._tagService.tagsNoMyDayAndNoList$, {
-    initialValue: [],
-  });
+  // Important/urgent/in-progress serve the quadrants and today's board, not the tag list.
+  private readonly _tags = toSignal(
+    this._tagService.tagsNoMyDayAndNoList$.pipe(
+      map((tags) => tags.filter((tag) => !SYSTEM_TAG_IDS.has(tag.id))),
+    ),
+    { initialValue: [] },
+  );
   private readonly _projectNavTree = computed<MenuTreeViewNode[]>(() =>
     this._menuTreeService.buildProjectViewTree(this._visibleProjects()),
   );
@@ -197,36 +205,40 @@ export class MagicNavConfigService {
         ],
       },
 
-      // Tags Section
-      {
-        type: 'tree',
-        id: 'tags',
-        label: T.MH.TAGS,
-        icon: 'expand_more',
-        treeKind: MenuTreeKind.TAG,
-        tree:
-          this._tagNavTree().length > 0
-            ? this._tagNavTree()
-            : this._tags().map((tag) => ({
-                k: MenuTreeKind.TAG,
-                tag,
-              })),
-        action: () => this._toggleTagsExpanded(),
-        additionalButtons: [
-          {
-            id: 'add-tag-folder',
-            icon: 'create_new_folder',
-            tooltip: T.F.TAG_FOLDER.TOOLTIP_CREATE,
-            action: () => this._openCreateTagFolder(),
-          },
-          {
-            id: 'add-tag',
-            icon: 'add',
-            tooltip: T.MH.CREATE_TAG,
-            action: () => this._createNewTag(),
-          },
-        ],
-      },
+      // Tags Section: hidden until the user creates a tag of their own
+      ...(this._tags().length
+        ? [
+            {
+              type: 'tree',
+              id: 'tags',
+              label: T.MH.TAGS,
+              icon: 'expand_more',
+              treeKind: MenuTreeKind.TAG,
+              tree:
+                this._tagNavTree().length > 0
+                  ? this._tagNavTree()
+                  : this._tags().map((tag) => ({
+                      k: MenuTreeKind.TAG,
+                      tag,
+                    })),
+              action: () => this._toggleTagsExpanded(),
+              additionalButtons: [
+                {
+                  id: 'add-tag-folder',
+                  icon: 'create_new_folder',
+                  tooltip: T.F.TAG_FOLDER.TOOLTIP_CREATE,
+                  action: () => this._openCreateTagFolder(),
+                },
+                {
+                  id: 'add-tag',
+                  icon: 'add',
+                  tooltip: T.MH.CREATE_TAG,
+                  action: () => this._createNewTag(),
+                },
+              ],
+            } as NavItem,
+          ]
+        : []),
 
       // Separator
       { type: 'separator', id: 'sep-3', mtAuto: true },
@@ -253,20 +265,6 @@ export class MagicNavConfigService {
       },
 
       // Help Menu (rendered as mat-menu)
-      // Donation links are disabled on native iOS and every macOS desktop build
-      // to keep App Store review behavior deterministic (Guideline 3.1.1).
-      ...(this.isDonatePageEnabled() && !IS_DONATION_UI_RESTRICTED
-        ? [
-            {
-              type: 'route',
-              id: 'donate',
-              label: T.MH.DONATE,
-              icon: 'favorite',
-              route: '/donate',
-              featureConfigKey: 'isDonatePageEnabled',
-            } as NavItem,
-          ]
-        : []),
       {
         type: 'menu',
         id: 'help',
@@ -328,6 +326,19 @@ export class MagicNavConfigService {
             icon: 'directions',
             action: () => this._startTour(TourId.KeyboardNav),
           },
+          // Donation links are disabled on native iOS and every macOS desktop build
+          // to keep App Store review behavior deterministic (Guideline 3.1.1).
+          ...(this.isDonatePageEnabled() && !IS_DONATION_UI_RESTRICTED
+            ? [
+                {
+                  type: 'action' as const,
+                  id: 'donate',
+                  label: T.MH.DONATE,
+                  icon: 'favorite',
+                  action: () => void this._router.navigate(['/donate']),
+                },
+              ]
+            : []),
         ],
       },
 
@@ -351,7 +362,7 @@ export class MagicNavConfigService {
   }));
 
   readonly displayPreferences = inject(DisplayPreferencesService);
-  readonly isMoreExpanded = signal(false);
+  readonly isMoreExpanded = signal(lsGetBoolean(DM_MORE_EXPANDED_KEY, false));
   private readonly _coreItems: NavItem[] = [
     {
       type: 'route',
@@ -381,9 +392,7 @@ export class MagicNavConfigService {
       (item) =>
         item.type !== 'separator' &&
         !item.id.startsWith('main-') &&
-        !['search', 'scheduled-list', 'donate', 'help', 'settings', 'schedule'].includes(
-          item.id,
-        ),
+        !['search', 'help', 'settings', 'schedule'].includes(item.id),
     ),
   ]);
   readonly navConfig = computed<NavConfig>(() => {
@@ -395,31 +404,40 @@ export class MagicNavConfigService {
     const hidden = this.configurableItems().filter(
       (item) => !this.displayPreferences.isPinned(item.id),
     );
+    const isCore = (item: NavItem): boolean =>
+      this._coreItems.some((core) => core.id === item.id);
     return {
       ...legacy,
       items: [
+        ...(this.isSearchEnabled()
+          ? [
+              {
+                type: 'route',
+                id: 'search',
+                label: T.MH.SEARCH,
+                icon: 'search',
+                route: '/search',
+              } as NavItem,
+            ]
+          : []),
         ...today,
-        ...pinned.filter((item) => this._coreItems.some((core) => core.id === item.id)),
+        ...pinned.filter(isCore),
+        ...pinned.filter((item) => !isCore(item)),
         {
           type: 'action',
           id: 'dm-more',
           label: T.DM.MORE,
           icon: this.isMoreExpanded() ? 'expand_less' : 'expand_more',
-          action: () => this.isMoreExpanded.update((value) => !value),
+          action: () => {
+            const next = !this.isMoreExpanded();
+            this.isMoreExpanded.set(next);
+            lsSetItem(DM_MORE_EXPANDED_KEY, next);
+          },
         },
         ...(this.isMoreExpanded() ? hidden : []),
-        ...pinned.filter((item) => !this._coreItems.some((core) => core.id === item.id)),
         { type: 'separator', id: 'dm-bottom', mtAuto: true },
-        {
-          type: 'route',
-          id: 'search',
-          label: T.MH.SEARCH,
-          icon: 'search',
-          route: '/search',
-        },
-        ...legacy.items.filter((item) =>
-          ['scheduled-list', 'donate', 'help', 'settings'].includes(item.id),
-        ),
+        ...legacy.items.filter((item) => item.id === 'help'),
+        ...legacy.items.filter((item) => item.id === 'settings'),
       ],
     };
   });

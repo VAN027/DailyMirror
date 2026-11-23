@@ -355,3 +355,10 @@ button[mat-menu-item].nav-link.active {
     display: none;
   }
 }
+
+// DailyMirror: denser rows for mouse use; touch keeps the default target size.
+@media (hover: hover) and (pointer: fine) {
+  .nav-link {
+    min-height: 36px;
+  }
+}

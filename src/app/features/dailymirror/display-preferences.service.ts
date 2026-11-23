@@ -2,6 +2,9 @@ import { Injectable, signal } from '@angular/core';
 import { lsGetJSON, lsSetJSON } from '../../util/ls-util';
 
 export const DM_DISPLAY_KEY = 'DAILYMIRROR_DISPLAY_V3';
+// Shown in the main navigation unless the user hid them; everything else lives in More.
+const DEFAULT_PINNED = ['dm-quadrants', 'dm-calendar', 'dm-review', 'projects', 'tags'];
+
 export interface DisplayPreferences {
   navigation?: Record<string, boolean>;
   hideCompleted?: boolean;
@@ -14,9 +17,7 @@ export class DisplayPreferencesService {
   readonly preferences = signal<DisplayPreferences>(lsGetJSON(DM_DISPLAY_KEY, {}));
 
   isPinned(id: string): boolean {
-    return (
-      this.preferences().navigation?.[id] ?? ['dm-quadrants', 'dm-calendar'].includes(id)
-    );
+    return this.preferences().navigation?.[id] ?? DEFAULT_PINNED.includes(id);
   }
 
   pin(id: string, value: boolean): void {
