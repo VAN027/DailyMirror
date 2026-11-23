@@ -1,16 +1,33 @@
 import { app, desktopCapturer, powerMonitor, screen } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, lstatSync } from 'node:fs';
-import { mkdir, writeFile, statfs } from 'node:fs/promises';
+import { appendFile, mkdir, writeFile, statfs, unlink } from 'node:fs/promises';
 import { writeSecretFile } from '../secure-file';
-import { ActivityRecordingState } from '../shared-with-frontend/activity-recording.model';
+import {
+  ActivityRecordingState,
+  ScreenshotSummary,
+} from '../shared-with-frontend/activity-recording.model';
 
 interface Settings {
   enabled: boolean;
   intervalSeconds: number;
   displayId: string;
+  summarize: boolean;
+  model: string;
 }
-const defaults: Settings = { enabled: false, intervalSeconds: 300, displayId: '' };
+const defaults: Settings = {
+  enabled: false,
+  intervalSeconds: 300,
+  displayId: '',
+  summarize: false,
+  model: '',
+};
+export type ScreenshotSummarizer = (
+  jpeg: Buffer,
+  app: string,
+  model: string,
+  id: string,
+) => Promise<{ summary: string; category: string }>;
 export const screenshotSettings = (input: unknown): Settings => {
   const value = input as Partial<Settings> | null;
   if (
@@ -20,13 +37,21 @@ export const screenshotSettings = (input: unknown): Settings => {
     value.intervalSeconds! < 30 ||
     value.intervalSeconds! > 3600 ||
     typeof value.displayId !== 'string' ||
-    !/^[\w-]{0,100}$/.test(value.displayId)
+    !/^[\w-]{0,100}$/.test(value.displayId) ||
+    // Settings saved before summaries existed have neither field.
+    (value.summarize !== undefined && typeof value.summarize !== 'boolean') ||
+    (value.model !== undefined &&
+      (typeof value.model !== 'string' ||
+        value.model.length > 200 ||
+        /[\r\n\x00]/.test(value.model)))
   )
     throw new Error('SCREENSHOT_SETTINGS');
   return {
     enabled: value.enabled,
     intervalSeconds: value.intervalSeconds!,
     displayId: value.displayId,
+    summarize: value.summarize ?? false,
+    model: (value.model ?? '').trim(),
   };
 };
 export const canCapture = (state: ActivityRecordingState, now: number): boolean =>
@@ -43,11 +68,13 @@ export const canCapture = (state: ActivityRecordingState, now: number): boolean 
 export const createScreenshotRecorder = (
   root: () => string,
   state: () => ActivityRecordingState,
+  summarize?: ScreenshotSummarizer,
 ): {
   get: () => NonNullable<ActivityRecordingState['screenshots']>;
   save: (input: unknown) => void;
   init: () => void;
   invalidate: () => void;
+  summaries: (start: number, end: number) => ScreenshotSummary[];
 } => {
   let settings = { ...defaults };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -56,8 +83,11 @@ export const createScreenshotRecorder = (
   let generation = 0;
   let lastSavedAt: number | undefined;
   let error = false;
+  let lastSummaryAt: number | undefined;
+  let summaryError = false;
   const config = (): string => join(app.getPath('userData'), 'screenshot-recording.json');
   const folder = (): string => join(root(), 'screenshots');
+  const summaryFile = (): string => join(root(), 'screenshot-summaries.jsonl');
   const schedule = (): void => {
     if (timer) clearTimeout(timer);
     if (settings.enabled)
@@ -113,13 +143,38 @@ export const createScreenshotRecorder = (
       )
         return;
       const at = Date.now();
-      await writeFile(
-        join(directory, `${new Date(at).toISOString().replace(/[:.]/g, '-')}.jpg`),
-        source.thumbnail.toJPEG(85),
-        { flag: 'wx' },
+      const file = join(
+        directory,
+        `${new Date(at).toISOString().replace(/[:.]/g, '-')}.jpg`,
       );
+      await writeFile(file, source.thumbnail.toJPEG(85), { flag: 'wx' });
       lastSavedAt = at;
       error = false;
+      if (settings.summarize && summarize) {
+        const appName = initial.sample!.app;
+        const width = Math.min(1280, source.thumbnail.getSize().width);
+        try {
+          const result = await summarize(
+            source.thumbnail.resize({ width }).toJPEG(70),
+            appName,
+            settings.model,
+            `screenshot-${at}`,
+          );
+          // Pausing, locking or clearing data during the request discards its result.
+          if (token !== generation || !settings.summarize) return;
+          await appendFile(
+            summaryFile(),
+            JSON.stringify({ at, app: appName, ...result }) + '\n',
+            { mode: 0o600 },
+          );
+          await unlink(file);
+          lastSummaryAt = at;
+          summaryError = false;
+        } catch {
+          // The image stays on disk as an ordinary screenshot; it is not retried.
+          summaryError = true;
+        }
+      }
     } catch {
       error = true;
     } finally {
@@ -132,7 +187,42 @@ export const createScreenshotRecorder = (
       generation++;
       schedule();
     },
-    get: () => ({ ...settings, path: folder(), lastSavedAt, error }),
+    get: () => ({
+      ...settings,
+      path: folder(),
+      lastSavedAt,
+      error,
+      lastSummaryAt,
+      summaryError,
+    }),
+    summaries: (start, end) => {
+      // shortcut: reads the whole file per request; split it by month if it grows past a few MB.
+      if (!existsSync(summaryFile())) return [];
+      return readFileSync(summaryFile(), 'utf8')
+        .split('\n')
+        .flatMap((line) => {
+          try {
+            const value = JSON.parse(line);
+            return typeof value?.at === 'number' &&
+              value.at >= start &&
+              value.at < end &&
+              typeof value.app === 'string' &&
+              typeof value.summary === 'string' &&
+              typeof value.category === 'string'
+              ? [
+                  {
+                    at: value.at,
+                    app: value.app,
+                    summary: value.summary,
+                    category: value.category,
+                  },
+                ]
+              : [];
+          } catch {
+            return [];
+          }
+        });
+    },
     save: (input) => {
       const next = screenshotSettings(input);
       if (

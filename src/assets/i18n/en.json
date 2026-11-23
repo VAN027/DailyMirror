@@ -3684,7 +3684,7 @@
       "LOADING": "Loading tasks and saved reviews…",
       "LOAD_ERROR": "Could not load records. Retry before generating or saving.",
       "GENERATE": "Organize with AI",
-      "CONSENT": "Send tasks, task time, supplementary records and confirmed daily reviews for this period to your configured AI provider? This replaces the current review draft. Application activity, window titles, URLs and screenshots are not sent. Nothing is created or scheduled automatically.",
+      "CONSENT": "Send tasks, task time, supplementary records and confirmed daily reviews for this period to your configured AI provider? This replaces the current review draft. Daily reviews also include text summaries from screenshot recognition, if enabled; screenshots themselves, application time, window titles and URLs are not sent. Nothing is created or scheduled automatically.",
       "PRIVACY": "Only sends the listed work records after confirmation.",
       "GENERATING": "Organizing your records…",
       "DESKTOP_ONLY": "AI review is available in the desktop app. You can still review, supplement and save records here.",
@@ -3828,8 +3828,8 @@
       "ENABLE": "Save screenshots periodically",
       "INTERVAL": "Screenshot interval (seconds)",
       "DISPLAY": "Display to capture",
-      "PRIVACY": "Off by default. Saves the selected display in full to this device as JPEG, at the chosen interval. Requires application recording enabled and fresh, unexcluded foreground samples. Pauses with activity recording, on lock/suspend or unknown state. No AI upload. Screenshots may contain sensitive content; exclusion rules are not an absolute privacy guarantee. Files are retained until you delete them; monitor disk usage.",
-      "CONSENT": "Enable periodic full-display screenshots? All visible content on the chosen display may be saved locally, including documents, chats and notifications. No screenshots are sent to AI. Use the pause/disable control before sensitive work. Screenshots follow the activity recording state and are stored until manually deleted.",
+      "PRIVACY": "Off by default. Saves the selected display in full to this device as JPEG, at the chosen interval. Requires application recording enabled and fresh, unexcluded foreground samples. Pauses with activity recording, on lock/suspend or unknown state. Not sent to AI unless screenshot summaries are enabled. Screenshots may contain sensitive content; exclusion rules are not an absolute privacy guarantee. Files are retained until you delete them (successfully summarized screenshots are deleted); monitor disk usage.",
+      "CONSENT": "Enable periodic full-display screenshots? All visible content on the chosen display may be saved locally, including documents, chats and notifications. Screenshots are not sent to AI unless summaries are enabled. Use the pause/disable control before sensitive work. Screenshots follow the activity recording state and are stored until manually deleted.",
       "PATH": "Screenshot folder:",
       "LAST_CAPTURE": "Last saved:",
       "OPEN": "Open screenshot folder",
@@ -3848,7 +3848,14 @@
       "TO": "End",
       "COVERED": "Recorded:",
       "MISSING": "Not covered:",
-      "SOURCE": "Source: automatic application samples. Task links and notes are manual annotations."
+      "SOURCE": "Source: automatic application samples. Task links and notes are manual annotations.",
+      "SUMMARIZE": "Summarize screenshots as text (sent to AI)",
+      "SUMMARY_HINT": "When on, each screenshot is downscaled and sent to the endpoint configured in Settings → General → AI to produce a one-line work summary and category, stored in the activity folder. The screenshot is deleted after a successful summary and kept, without retry, on failure. Requires a model with image input; with a local endpoint (e.g. http://localhost) screenshots stay on this device.",
+      "SUMMARY_MODEL": "Model for summaries (empty = model from AI settings)",
+      "SUMMARY_CONSENT": "Enable screenshot summaries? Documents, chats, notifications and anything else visible in screenshots will be sent to your configured AI endpoint; with a cloud service this content leaves this device. Pause recording or exclude apps before sensitive work.",
+      "LAST_SUMMARY": "Last summary:",
+      "SUMMARY_ERROR": "Screenshot summary failed; the screenshot was kept. Check that AI is enabled, the model accepts images, and the network is available.",
+      "SUMMARY_SOURCE": "Screenshot summaries (AI-generated, may be inaccurate):"
     }
   }
 }

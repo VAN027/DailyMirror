@@ -1,6 +1,7 @@
 import {
   ActivityDay,
   ActivityRecordingState,
+  ScreenshotSummary,
 } from './shared-with-frontend/activity-recording.model';
 import {
   AiSettingsState,
@@ -54,15 +55,21 @@ const consumeJiraApi = createJiraPreloadApiConsumer(_invoke);
 
 const ea: ElectronAPI = {
   activityRecording: {
-    saveScreenshots: (enabled, intervalSeconds, displayId) =>
+    saveScreenshots: (enabled, intervalSeconds, displayId, summarize, model) =>
       _invoke(IPC.ACTIVITY_RECORDING, {
         type: 'screenshots',
         enabled,
         intervalSeconds,
         displayId,
+        summarize,
+        model,
       }) as Promise<ActivityRecordingState>,
     openScreenshotFolder: () =>
       _invoke(IPC.ACTIVITY_RECORDING, { type: 'screenshot-folder' }) as Promise<void>,
+    getSummaries: (start, end) =>
+      _invoke(IPC.ACTIVITY_RECORDING, { type: 'summaries', start, end }) as Promise<
+        ScreenshotSummary[]
+      >,
     getAppNames: (apps) =>
       _invoke(IPC.ACTIVITY_RECORDING, { type: 'names', apps }) as Promise<
         Record<string, string>

@@ -433,3 +433,38 @@ test('work reviews accept up to the requested number of suggestions and a wordin
     'CONFIG',
   );
 });
+test('screenshot summaries are parsed strictly', () => {
+  assert.deepEqual(
+    ai.parseScreenshotSummary('```json\n{"summary":" 写周报 ","category":"文档"}\n```'),
+    { summary: '写周报', category: '文档' },
+  );
+  assert.equal(
+    ai.parseScreenshotSummary('{"summary":"x","category":"hack"}').category,
+    '其他',
+  );
+  for (const bad of [
+    '{}',
+    '{"summary":" "}',
+    JSON.stringify({ summary: 'x'.repeat(201) }),
+  ])
+    assert.throws(() => ai.parseScreenshotSummary(bad));
+});
+test('activity summaries can support progress but never a completion', async () => {
+  configure();
+  const input = reviewInput();
+  input.sources.push({
+    id: 'activity:2026-11-06:编码',
+    day: '2026-11-06',
+    kind: 'activity',
+    text: '编码：写调度规则',
+    project: '',
+    minutes: 0,
+  });
+  const draft = reviewDraft();
+  draft.progress = [{ text: '推进调度规则', sourceIds: ['activity:2026-11-06:编码'] }];
+  fetcher = async () => completion(draft);
+  assert.equal((await ai.generateWorkReview(input)).status, 'ok');
+  draft.completed = [{ text: '完成调度规则', sourceIds: ['activity:2026-11-06:编码'] }];
+  fetcher = async () => completion(draft);
+  assert.equal((await ai.generateWorkReview(input)).error, 'INVALID_RESULT');
+});

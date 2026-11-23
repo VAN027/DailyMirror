@@ -89,13 +89,32 @@ describe('ActivitySettingsComponent', () => {
     component.captureDisplay = '1';
     component.captureInterval = 60;
     await component.saveScreenshots();
-    expect(captureSave).toHaveBeenCalledWith(true, 60, '1');
+    expect(captureSave).toHaveBeenCalledWith(true, 60, '1', false, '');
   });
   it('allows preparing an interval while capture remains disabled', async () => {
     component.captureInterval = 60;
     component.captureDisplay = '1';
     await component.saveScreenshots();
-    expect(captureSave).toHaveBeenCalledWith(false, 60, '1');
+    expect(captureSave).toHaveBeenCalledWith(false, 60, '1', false, '');
+  });
+  it('saves capture with summaries off when the AI upload consent is cancelled', async () => {
+    state.set({
+      ...initial,
+      screenshots: {
+        enabled: true,
+        intervalSeconds: 300,
+        displayId: '1',
+        path: '',
+        error: false,
+      },
+    });
+    component.screenshotEnabled.setValue(true);
+    component.screenshotSummarize.setValue(true);
+    component.captureDisplay = '1';
+    component.captureInterval = 60;
+    await component.saveScreenshots();
+    expect(captureSave).toHaveBeenCalledWith(true, 60, '1', false, '');
+    expect(component.screenshotSummarize.value).toBeFalse();
   });
   it('keeps exclusions and paths collapsed and only uses existing disclosure chevrons', () => {
     expect(fixture.nativeElement.querySelector('textarea')).toBeNull();

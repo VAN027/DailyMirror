@@ -33,6 +33,8 @@ import { CollapsibleComponent } from '../../ui/collapsible/collapsible.component
 import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
 import { VoiceTaskButtonComponent } from '../tasks/add-task-bar/voice-task-button.component';
 import { WorkReviewStorageService } from './work-review-storage.service';
+import { ActivityRecordingService } from './activity-recording.service';
+import { activityPeriod } from './activity-overview.util';
 import {
   localReviewDraft,
   periodDays,
@@ -40,6 +42,7 @@ import {
   reviewKind,
   ReviewKind,
   reviewNoteSource,
+  reviewActivitySources,
   reviewPeriod,
   reviewTaskSources,
   ReviewNote,
@@ -110,6 +113,7 @@ export class WorkReviewComponent implements OnDestroy {
   private readonly _dialog = inject(MatDialog);
   private readonly _translate = inject(TranslateService);
   private readonly _clipboard = inject(Clipboard);
+  private readonly _activity = inject(ActivityRecordingService);
   readonly available = IS_ELECTRON && !!window.ea?.generateWorkReview;
   readonly period = computed(() => reviewPeriod(this.day(), this.range()));
   readonly kind = computed(() => reviewKind(this.range()));
@@ -358,7 +362,9 @@ export class WorkReviewComponent implements OnDestroy {
       const key = reviewKey(this.range(), start);
       const kind = reviewKind(this.range());
       await this._persistQueue;
-      const [tasks, notes, saved, daily, weekly] = await Promise.all([
+      const last = end < this.today() ? end : this.today();
+      const offset = this._date.getStartOfNextDayDiffMs();
+      const [tasks, notes, saved, daily, weekly, summaries] = await Promise.all([
         this._tasks.getAllTasksEverywhere(),
         this._store.notes(start, end),
         this._store.get(key),
@@ -366,16 +372,26 @@ export class WorkReviewComponent implements OnDestroy {
         kind === 'month'
           ? this._store.weeklyReviews(start, end)
           : Promise.resolve([] as SavedWorkReview[]),
+        // Weekly and monthly reports build on daily reviews; raw summaries would exceed the request size.
+        kind === 'day' && this._activity.available && start <= last
+          ? this._activity
+              .summaries(
+                activityPeriod(start, 1, offset).start,
+                activityPeriod(last, 1, offset).end,
+              )
+              .catch(() => [])
+          : Promise.resolve([]),
       ]);
       if (generation !== this._generation) return;
       const sources = reviewTaskSources(
         tasks,
         start,
-        end < this.today() ? end : this.today(),
-        this._date.getStartOfNextDayDiffMs(),
+        last,
+        offset,
         new Map(this.projects.list().map((project) => [project.id, project.title])),
       );
       sources.push(...notes.map(reviewNoteSource));
+      sources.push(...reviewActivitySources(summaries, start, last, offset));
       if (kind !== 'day') {
         for (const review of daily.filter((entry) => entry.confirmed)) {
           sources.push({

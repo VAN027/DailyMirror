@@ -36,6 +36,7 @@ import { TaskService } from '../tasks/task.service';
 import {
   ActivitySlice,
   ActivityAnnotation,
+  ScreenshotSummary,
 } from '../../../../electron/shared-with-frontend/activity-recording.model';
 import { ActivityRecordingService } from './activity-recording.service';
 import { T } from '../../t.const';
@@ -128,6 +129,7 @@ export class ActivityTimelineComponent {
     () => new Map(this.tasks().map((task) => [task.id, task.title])),
   );
   readonly slices = signal<ActivitySlice[]>([]);
+  readonly summaries = signal<ScreenshotSummary[]>([]);
   readonly annotations = signal<Record<string, ActivityAnnotation>>({});
   readonly loading = signal(false);
   readonly unavailable = signal(!this.recorder.available);
@@ -200,6 +202,12 @@ export class ActivityTimelineComponent {
       this.daySlices().find((slice) => slice.id === this.selectedId()) ??
       this.daySlices()[0],
   );
+  readonly selectedSummaries = computed(() => {
+    const slice = this.selected();
+    return slice
+      ? this.summaries().filter((item) => item.at >= slice.start && item.at < slice.end)
+      : [];
+  });
   readonly ticks = computed(() =>
     Array.from({ length: 7 }, (_, index) => {
       const offset = ((this.period().end - this.period().dayStart) * index) / 6;
@@ -372,6 +380,7 @@ export class ActivityTimelineComponent {
       const result = await this.recorder.day(start, end);
       if (generation !== this._generation || this._destroy.destroyed) return;
       this.slices.set(result.slices);
+      this.summaries.set(result.summaries ?? []);
       this.annotations.set(result.annotations ?? {});
       this.truncated.set(result.truncated);
       this.failed.set(false);

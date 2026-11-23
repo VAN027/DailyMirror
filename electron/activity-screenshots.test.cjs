@@ -35,6 +35,10 @@ Module._load = function (name, parent, ...rest) {
               thumbnail: {
                 isEmpty: () => false,
                 toJPEG: () => Buffer.from('fixture-image'),
+                getSize: () => ({ width: 800, height: 600 }),
+                resize() {
+                  return this;
+                },
               },
             },
           ];
@@ -108,6 +112,67 @@ test('defaults off and captures only an explicitly enabled display; lock stops c
         .enabled,
       false,
     );
+  } finally {
+    global.setTimeout = set;
+    global.clearTimeout = clear;
+  }
+});
+test('summary replaces the image only after success; older settings still load', async () => {
+  assert.equal(
+    screenshotSettings({ enabled: false, intervalSeconds: 300, displayId: '' }).summarize,
+    false,
+  );
+  assert.throws(() =>
+    screenshotSettings({
+      enabled: true,
+      intervalSeconds: 300,
+      displayId: '1',
+      summarize: true,
+      model: 'a\nb',
+    }),
+  );
+  const set = global.setTimeout,
+    clear = global.clearTimeout;
+  let tick;
+  global.setTimeout = (handler) => {
+    tick = handler;
+    return 1;
+  };
+  global.clearTimeout = () => undefined;
+  const root = fs.mkdtempSync(path.join(directory, 'summary-'));
+  const shots = () => fs.readdirSync(path.join(root, 'screenshots'));
+  try {
+    let failing = false;
+    const calls = [];
+    const recorder = createScreenshotRecorder(
+      () => root,
+      state,
+      async (jpeg, app, model) => {
+        calls.push({ app, model });
+        if (failing) throw new Error('PROVIDER');
+        return { summary: '编写调度规则', category: '编码' };
+      },
+    );
+    recorder.save({
+      enabled: true,
+      intervalSeconds: 30,
+      displayId: '1',
+      summarize: true,
+      model: 'vl',
+    });
+    tick();
+    for (let i = 0; i < 100 && !recorder.get().lastSummaryAt; i++)
+      await new Promise((resolve) => set(resolve, 10));
+    assert.deepEqual(calls[0], { app: 'et.exe', model: 'vl' });
+    assert.equal(shots().length, 0);
+    assert.equal(recorder.summaries(0, Infinity)[0].summary, '编写调度规则');
+    assert.equal(recorder.summaries(0, 1).length, 0);
+    failing = true;
+    tick();
+    for (let i = 0; i < 100 && !recorder.get().summaryError; i++)
+      await new Promise((resolve) => set(resolve, 10));
+    assert.equal(shots().length, 1);
+    assert.equal(recorder.summaries(0, Infinity).length, 1);
   } finally {
     global.setTimeout = set;
     global.clearTimeout = clear;

@@ -1,7 +1,8 @@
 export interface WorkReviewSource {
   id: string;
   day: string;
-  kind: 'completed' | 'progress' | 'pending' | 'note' | 'review';
+  /** activity: AI summaries of screenshots, grouped per day and category. */
+  kind: 'completed' | 'progress' | 'pending' | 'note' | 'review' | 'activity';
   text: string;
   project: string;
   minutes: number;

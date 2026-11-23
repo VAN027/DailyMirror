@@ -1,6 +1,7 @@
 import { app, dialog, ipcMain, IpcMainInvokeEvent, shell } from 'electron';
 import { getAppNames } from './activitywatch/app-names';
 import { createScreenshotRecorder } from './activitywatch/screenshots';
+import { summarizeScreenshot } from './ai-settings';
 import { screen } from 'electron';
 import { spawn, ChildProcess } from 'child_process';
 import { createServer, Server } from 'http';
@@ -54,6 +55,7 @@ const screenshots = createScreenshotRecorder(
     return dataRoot();
   },
   () => activityState(),
+  summarizeScreenshot,
 );
 const configFile = (): string => join(app.getPath('userData'), 'activity-recording.json');
 const resourceRoot = (): string =>
@@ -432,6 +434,7 @@ export const readActivityDay = async (
     ),
     truncated: windows.truncated || afk.truncated,
     annotations: { ...load().annotations },
+    summaries: screenshots.summaries(start, end),
   };
 };
 export const saveActivitySettings = async (
@@ -543,6 +546,7 @@ const exportData = async (): Promise<void> => {
           Date.now(),
         ).map((slice) => ({ ...slice, annotation: load().annotations[slice.id] })),
         annotations: load().annotations,
+        summaries: screenshots.summaries(0, Infinity),
       },
       null,
       2,
@@ -580,6 +584,16 @@ export const initActivityRecording = (): void => {
             return saveActivitySettings(request.settings);
           case 'day':
             return readActivityDay(request.start as number, request.end as number);
+          case 'summaries':
+            if (
+              typeof request.start !== 'number' ||
+              typeof request.end !== 'number' ||
+              !(request.end > request.start)
+            )
+              throw new Error('ACTIVITY_RANGE');
+            assertActivityDirectory(dataRoot(), defaultDataRoot());
+            // Read straight from the summary file; no need to start the recorder.
+            return screenshots.summaries(request.start, request.end);
           case 'annotate':
             annotate(request.id, request.annotation);
             return;

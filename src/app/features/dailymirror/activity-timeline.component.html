@@ -302,6 +302,15 @@
               @if (slice.annotation?.note) {
                 <p class="activity-note">{{ slice.annotation!.note }}</p>
               }
+              @if (selectedSummaries().length) {
+                <p>{{ T.DM.CAPTURE.SUMMARY_SOURCE | translate }}</p>
+                @for (item of selectedSummaries(); track item.at) {
+                  <p class="activity-note">
+                    {{ item.at | date: 'HH:mm' }} · {{ item.category }} ·
+                    {{ item.summary }}
+                  </p>
+                }
+              }
               @if (editing() === slice.id) {
                 <div class="activity-editor">
                   <mat-form-field appearance="outline"

@@ -14,9 +14,13 @@ export interface ActivityRecordingState extends ActivityRecordingSettings {
     enabled: boolean;
     intervalSeconds: number;
     displayId: string;
+    summarize?: boolean;
+    model?: string;
     path: string;
     lastSavedAt?: number;
     error: boolean;
+    lastSummaryAt?: number;
+    summaryError?: boolean;
   };
   displays?: { id: string; label: string }[];
   available: boolean;
@@ -35,18 +39,33 @@ export interface ActivitySlice {
   afk: boolean | null;
   annotation?: ActivityAnnotation;
 }
+export interface ScreenshotSummary {
+  at: number;
+  app: string;
+  summary: string;
+  category: string;
+}
 export interface ActivityDay {
   slices: ActivitySlice[];
   truncated: boolean;
   annotations?: Record<string, ActivityAnnotation>;
+  summaries?: ScreenshotSummary[];
 }
 export type ActivityRecordingRequest =
   | { type: 'state' }
   | { type: 'names'; apps: string[] }
-  | { type: 'screenshots'; enabled: boolean; intervalSeconds: number; displayId: string }
+  | {
+      type: 'screenshots';
+      enabled: boolean;
+      intervalSeconds: number;
+      displayId: string;
+      summarize: boolean;
+      model: string;
+    }
   | { type: 'screenshot-folder' }
   | { type: 'settings'; settings: ActivityRecordingSettings }
   | { type: 'day'; start: number; end: number }
+  | { type: 'summaries'; start: number; end: number }
   | { type: 'annotate'; id: string; annotation: ActivityAnnotation }
   | { type: 'export' }
   | { type: 'clear' }
@@ -59,10 +78,13 @@ export interface ActivityRecordingApi {
     enabled: boolean,
     intervalSeconds: number,
     displayId: string,
+    summarize: boolean,
+    model: string,
   ): Promise<ActivityRecordingState>;
   openScreenshotFolder(): Promise<void>;
   saveSettings(settings: ActivityRecordingSettings): Promise<ActivityRecordingState>;
   getDay(start: number, end: number): Promise<ActivityDay>;
+  getSummaries(start: number, end: number): Promise<ScreenshotSummary[]>;
   annotate(id: string, annotation: ActivityAnnotation): Promise<void>;
   export(): Promise<void>;
   clear(): Promise<ActivityRecordingState>;

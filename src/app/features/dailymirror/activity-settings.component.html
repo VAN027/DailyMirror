@@ -67,6 +67,23 @@
                 }
               </mat-select></mat-form-field
             >
+            <formly-field-mat-slide-toggle
+              [field]="{
+                formControl: screenshotSummarize,
+                props: { label: T.DM.CAPTURE.SUMMARIZE | translate, disabled: busy() },
+              }"
+              (changed)="saveScreenshots()"
+            />
+            @if (screenshotSummarize.value) {
+              <p>{{ T.DM.CAPTURE.SUMMARY_HINT | translate }}</p>
+              <mat-form-field
+                ><mat-label>{{ T.DM.CAPTURE.SUMMARY_MODEL | translate }}</mat-label
+                ><input
+                  matInput
+                  maxlength="200"
+                  [(ngModel)]="captureModel"
+              /></mat-form-field>
+            }
             <button
               mat-stroked-button
               type="button"
@@ -86,6 +103,19 @@
             </p>
             @if (state.screenshots?.error) {
               <p role="alert">{{ T.DM.CAPTURE.ERROR | translate }}</p>
+            }
+            @if (state.screenshots?.summarize) {
+              <p>
+                {{ T.DM.CAPTURE.LAST_SUMMARY | translate }}
+                {{
+                  state.screenshots?.lastSummaryAt
+                    ? (state.screenshots!.lastSummaryAt | date: 'yyyy-MM-dd HH:mm:ss')
+                    : '—'
+                }}
+              </p>
+              @if (state.screenshots?.summaryError) {
+                <p role="alert">{{ T.DM.CAPTURE.SUMMARY_ERROR | translate }}</p>
+              }
             }
             <button
               mat-button

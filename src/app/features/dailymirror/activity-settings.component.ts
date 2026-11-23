@@ -53,8 +53,10 @@ export class ActivitySettingsComponent implements OnInit {
   readonly isExpanded = input(false);
   readonly enabled = new FormControl(false, { nonNullable: true });
   readonly screenshotEnabled = new FormControl(false, { nonNullable: true });
+  readonly screenshotSummarize = new FormControl(false, { nonNullable: true });
   captureInterval = 300;
   captureDisplay = '';
+  captureModel = '';
   private readonly _dialog = inject(MatDialog);
   readonly busy = signal(false);
   readonly directoryFailed = signal(false);
@@ -74,6 +76,10 @@ export class ActivitySettingsComponent implements OnInit {
     this.enabled.setValue(this.recorder.state()?.enabled ?? false);
     this.excluded = this.recorder.state()?.excludedApps.join('\n') ?? '';
     this.screenshotEnabled.setValue(this.recorder.state()?.screenshots?.enabled ?? false);
+    this.screenshotSummarize.setValue(
+      this.recorder.state()?.screenshots?.summarize ?? false,
+    );
+    this.captureModel = this.recorder.state()?.screenshots?.model ?? '';
     this.captureInterval = this.recorder.state()?.screenshots?.intervalSeconds ?? 300;
     this.captureDisplay =
       this.recorder.state()?.screenshots?.displayId ||
@@ -113,6 +119,25 @@ export class ActivitySettingsComponent implements OnInit {
           return;
         }
       }
+      const saved = this.recorder.state()?.screenshots;
+      if (
+        this.screenshotEnabled.value &&
+        this.screenshotSummarize.value &&
+        !(saved?.enabled && saved.summarize)
+      ) {
+        const upload = await firstValueFrom(
+          this._dialog
+            .open(DialogConfirmComponent, {
+              data: {
+                title: T.DM.CAPTURE.SUMMARIZE,
+                message: T.DM.CAPTURE.SUMMARY_CONSENT,
+              },
+            })
+            .afterClosed(),
+        );
+        // Declining the AI upload still saves the plain screenshot choice.
+        if (!upload) this.screenshotSummarize.setValue(false);
+      }
       await this.recorder.saveScreenshots(
         this.screenshotEnabled.value,
         this.screenshotEnabled.value
@@ -123,10 +148,15 @@ export class ActivitySettingsComponent implements OnInit {
             ? this.captureInterval
             : (this.recorder.state()?.screenshots?.intervalSeconds ?? 300),
         this.captureDisplay,
+        this.screenshotSummarize.value,
+        this.captureModel.trim(),
       );
     } catch {
       this.screenshotEnabled.setValue(
         this.recorder.state()?.screenshots?.enabled ?? false,
+      );
+      this.screenshotSummarize.setValue(
+        this.recorder.state()?.screenshots?.summarize ?? false,
       );
       this.recorder.failed.set(true);
     } finally {

@@ -2,6 +2,7 @@ import {
   WorkReviewDraft,
   WorkReviewSource,
 } from '../../../../electron/shared-with-frontend/work-review.model';
+import { ScreenshotSummary } from '../../../../electron/shared-with-frontend/activity-recording.model';
 import { Task } from '../tasks/task.model';
 import { activityPeriod } from './activity-overview.util';
 import { getDbDateStr } from '../../util/get-db-date-str';
@@ -126,3 +127,31 @@ export const reviewNoteSource = (note: ReviewNote): WorkReviewSource => ({
   project: note.project,
   minutes: 0,
 });
+
+/** One source per day and category, so a day of screenshots stays a few short entries. */
+export const reviewActivitySources = (
+  summaries: ScreenshotSummary[],
+  start: string,
+  end: string,
+  offset: number,
+): WorkReviewSource[] => {
+  const groups = new Map<string, { day: string; category: string; texts: Set<string> }>();
+  for (const item of summaries) {
+    if (item.summary === '无法判断') continue;
+    const day = getDbDateStr(new Date(item.at - offset));
+    if (day < start || day > end) continue;
+    const key = `${day}:${item.category}`;
+    const group = groups.get(key) || { day, category: item.category, texts: new Set() };
+    group.texts.add(item.summary);
+    groups.set(key, group);
+  }
+  return [...groups.entries()].map(([key, group]) => ({
+    id: `activity:${key}`,
+    day: group.day,
+    kind: 'activity' as const,
+    // shortcut: keeps the first 1500 characters; a very busy category loses its latest entries.
+    text: `${group.category}：${[...group.texts].join('；')}`.slice(0, 1500),
+    project: '',
+    minutes: 0,
+  }));
+};
