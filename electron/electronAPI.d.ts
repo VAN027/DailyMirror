@@ -2,6 +2,8 @@ import { ActivityRecordingApi } from './shared-with-frontend/activity-recording.
 import {
   AiSettingsState,
   AiSettingsUpdate,
+  AiSummaryMatchRequest,
+  AiSummaryMatchResult,
   AiTestResult,
   AiVoiceRequest,
   AiVoiceResult,
@@ -307,6 +309,7 @@ export interface ElectronAPI {
   testAiConnection(): Promise<AiTestResult>;
   organizeVoice(request: AiVoiceRequest): Promise<AiVoiceResult>;
   generateWorkReview(request: WorkReviewRequest): Promise<WorkReviewResult>;
+  matchScreenshotSummaries(request: AiSummaryMatchRequest): Promise<AiSummaryMatchResult>;
   cancelVoiceOrganization(id: string): Promise<void>;
   getAssistantAccessState(): Promise<AssistantAccessState>;
   setAssistantAccessEnabled(isEnabled: boolean): Promise<AssistantAccessState>;

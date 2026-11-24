@@ -468,3 +468,25 @@ test('activity summaries can support progress but never a completion', async () 
   fetcher = async () => completion(draft);
   assert.equal((await ai.generateWorkReview(input)).error, 'INVALID_RESULT');
 });
+test('summary matching returns only known tasks, in input order', async () => {
+  const input = {
+    id: 'match-1',
+    tasks: [{ id: 't1', title: '修订调度规格', project: '智能维修' }],
+    summaries: ['09:00 文档 编辑调度规格', '09:05 沟通 闲聊'],
+  };
+  assert.equal((await ai.matchScreenshotSummaries(input)).status, 'disabled');
+  configure();
+  fetcher = async () => completion({ matches: ['t1', null] });
+  assert.deepEqual(await ai.matchScreenshotSummaries(input), {
+    status: 'ok',
+    matches: ['t1', null],
+  });
+  for (const matches of [['t1'], ['invented', null]]) {
+    fetcher = async () => completion({ matches });
+    assert.equal((await ai.matchScreenshotSummaries(input)).error, 'INVALID_RESULT');
+  }
+  assert.equal(
+    (await ai.matchScreenshotSummaries({ ...input, summaries: [] })).error,
+    'CONFIG',
+  );
+});

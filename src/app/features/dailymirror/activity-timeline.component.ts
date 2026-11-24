@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
   ElementRef,
@@ -28,6 +29,7 @@ import { GlobalThemeService } from '../../core/theme/global-theme.service';
 import { msToString } from '../../ui/duration/ms-to-string.pipe';
 import { TranslateService } from '@ngx-translate/core';
 import {
+  ActivityBucket,
   activityPeriod,
   ActivityRangeDays,
   summarizeActivity,
@@ -124,6 +126,8 @@ export class ActivityTimelineComponent {
   readonly day = input.required<string>();
   readonly days = input<ActivityRangeDays>(1);
   readonly taskTime = input(0);
+  /** Opens the work records tab at the selected period. */
+  readonly openRecords = output<ActivityBucket>();
   readonly tasks = toSignal(inject(TaskService).allTasks$, { initialValue: [] });
   readonly taskMap = computed(
     () => new Map(this.tasks().map((task) => [task.id, task.title])),

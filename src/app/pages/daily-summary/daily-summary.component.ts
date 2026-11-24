@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonToggle, MatButtonToggleGroup } from '@angular/material/button-toggle';
 import {
   activityPeriod,
+  ActivityBucket,
   ActivityRangeDays,
 } from '../../features/dailymirror/activity-overview.util';
 import { getDbDateStr } from '../../util/get-db-date-str';
@@ -28,6 +29,9 @@ import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { MatTabNav, MatTabLink, MatTabNavPanel } from '@angular/material/tabs';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatSelect, MatOption } from '@angular/material/select';
+import { ScreenshotTimeComponent } from '../../features/dailymirror/screenshot-time.component';
+import { WorkRecordsComponent } from '../../features/dailymirror/work-records.component';
+import { ActivityRecordingService } from '../../features/dailymirror/activity-recording.service';
 import {
   ReviewPeriodRequest,
   WorkReviewComponent,
@@ -115,6 +119,8 @@ export const FINISH_DAY_FINAL_SYNC_TIMEOUT_MS = SYNC_WAIT_TIMEOUT_MS;
     MatSelect,
     MatOption,
     WorkReviewComponent,
+    ScreenshotTimeComponent,
+    WorkRecordsComponent,
     RouterLink,
     MatAnchor,
     MatIcon,
@@ -165,6 +171,9 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   selectedTabIndex = 0;
   reviewRange: ReviewRange = 'day';
   activityDays: ActivityRangeDays = 1;
+  /** Period opened from the activity overview on the work records tab. */
+  recordFocus: ActivityBucket | null = null;
+  readonly hasActivity = inject(ActivityRecordingService).available;
   readonly reviewRoute = this._activatedRoute.parent;
   isForToday: boolean = true;
 
@@ -471,6 +480,12 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
 
   onTabIndexChange(i: number): void {
     this.selectedTabIndex = i;
+    this.recordFocus = null;
+  }
+  openRecords(range: ActivityBucket): void {
+    this.activityDays = 1;
+    this.recordFocus = range;
+    this.selectedTabIndex = 5;
   }
   today(): string {
     return this._dateService.todayStr();

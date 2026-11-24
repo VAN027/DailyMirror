@@ -594,6 +594,12 @@ export const initActivityRecording = (): void => {
             assertActivityDirectory(dataRoot(), defaultDataRoot());
             // Read straight from the summary file; no need to start the recorder.
             return screenshots.summaries(request.start, request.end);
+          case 'summary-update':
+            assertActivityDirectory(dataRoot(), defaultDataRoot());
+            return screenshots.updateSummary(request.at, request.change);
+          case 'summary-delete':
+            assertActivityDirectory(dataRoot(), defaultDataRoot());
+            return screenshots.deleteSummary(request.at);
           case 'annotate':
             annotate(request.id, request.annotation);
             return;

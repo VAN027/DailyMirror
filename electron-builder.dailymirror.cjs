@@ -55,6 +55,7 @@ module.exports = {
     electronLanguages: ['zh-CN', 'zh-TW', 'en-US'],
     executableName: 'DailyMirror',
     icon: 'build/dailymirror.ico',
+    extraResources: [...(base.win.extraResources || []), 'build/dailymirror.ico'],
     target: [
       { target: 'nsis', arch: ['x64'] },
       { target: 'portable', arch: ['x64'] },

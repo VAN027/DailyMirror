@@ -56,7 +56,7 @@
         }}</mat-button-toggle>
       </mat-button-toggle-group>
     }
-    @if (selectedTabIndex === 1) {
+    @if (selectedTabIndex === 1 || selectedTabIndex === 5) {
       <mat-button-toggle-group
         [hideSingleSelectionIndicator]="true"
         [value]="activityDays"
@@ -106,11 +106,19 @@
         (click)="onTabIndexChange(1)"
         >{{ T.DM.ACTIVITY.OVERVIEW | translate }}</a
       >
+      @if (hasActivity) {
+        <a
+          mat-tab-link
+          [active]="selectedTabIndex === 5"
+          (click)="onTabIndexChange(5)"
+          >{{ T.DM.RECORDS.TAB | translate }}</a
+        >
+      }
     </nav>
     <mat-form-field subscriptSizing="dynamic">
       <mat-label>{{ T.DM.WORK_REVIEW.ORIGINAL | translate }}</mat-label>
       <mat-select
-        [value]="selectedTabIndex >= 2 ? selectedTabIndex : null"
+        [value]="selectedTabIndex >= 2 && selectedTabIndex <= 4 ? selectedTabIndex : null"
         (selectionChange)="onTabIndexChange($event.value)"
       >
         <mat-option [value]="2">{{ T.PDS.REVIEW_TASKS | translate }}</mat-option>
@@ -137,6 +145,16 @@
           [day]="dayStr"
           [days]="activityDays"
           [taskTime]="(timeWorked$ | async) || 0"
+          (openRecords)="openRecords($event)"
+        />
+      </section>
+    }
+    @if (selectedTabIndex === 5) {
+      <section class="activity-overview-wrapper">
+        <dm-work-records
+          [day]="dayStr"
+          [days]="activityDays"
+          [focus]="recordFocus"
         />
       </section>
     }
@@ -299,6 +317,10 @@
       <section class="tab-inner">
         @if (tasksWorkedOnOrDoneOrRepeatableFlat$ | async; as tasks) {
           @if (tasks?.length) {
+            <dm-screenshot-time
+              [day]="dayStr"
+              [tasks]="tasks"
+            />
             <task-summary-tables
               [dayStr]="dayStr"
               [flatTasks]="tasks"
@@ -354,7 +376,7 @@
     }
   </mat-tab-nav-panel>
 
-  @if (selectedTabIndex >= 2) {
+  @if (selectedTabIndex >= 2 && selectedTabIndex <= 4) {
     <section class="daily-summary-actions">
       <div class="bottom-buttons">
         @if (isForToday) {

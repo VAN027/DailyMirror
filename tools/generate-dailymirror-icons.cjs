@@ -24,18 +24,19 @@ const writePng = async (source, target, size) => {
 };
 
 async function run() {
-  const png = pngBuffer(desktopIcon, 256);
+  // Give the Windows installer native small icons instead of relying on its scaling.
+  execFileSync('python', [
+    '-c',
+    'from PIL import Image; import sys; Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2], format="ICO", sizes=[(n,n) for n in (16,20,24,28,30,32,36,40,48,56,60,64,72,80,96,128,256)])',
+    desktopIcon,
+    path.join(root, 'build/dailymirror.ico'),
+  ]);
   const header = Buffer.alloc(22);
   header.writeUInt16LE(1, 2);
   header.writeUInt16LE(1, 4);
   header.writeUInt16LE(1, 10);
   header.writeUInt16LE(32, 12);
-  header.writeUInt32LE(png.length, 14);
   header.writeUInt32LE(22, 18);
-  await fs.writeFile(
-    path.join(root, 'build/dailymirror.ico'),
-    Buffer.concat([header, png]),
-  );
   await writePng(
     desktopIcon,
     path.join(root, 'electron/assets/icons/icon_256x256.png'),

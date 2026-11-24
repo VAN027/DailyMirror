@@ -53,3 +53,14 @@ export type AiVoiceResult =
   | { status: 'disabled' }
   | { status: 'error'; error: AiError };
 export type AiTestResult = { ok: true } | { ok: false; error: AiError };
+export interface AiSummaryMatchRequest {
+  id: string;
+  tasks: { id: string; title: string; project: string }[];
+  /** One line per screenshot summary, e.g. "09:10 编码 修测试". */
+  summaries: string[];
+}
+/** matches[i] is the task id for summaries[i], or null when none fits. */
+export type AiSummaryMatchResult =
+  | { status: 'ok'; matches: (string | null)[] }
+  | { status: 'disabled' }
+  | { status: 'error'; error: AiError };

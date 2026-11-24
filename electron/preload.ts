@@ -6,6 +6,8 @@ import {
 import {
   AiSettingsState,
   AiSettingsUpdate,
+  AiSummaryMatchRequest,
+  AiSummaryMatchResult,
   AiTestResult,
   AiVoiceRequest,
   AiVoiceResult,
@@ -70,6 +72,14 @@ const ea: ElectronAPI = {
       _invoke(IPC.ACTIVITY_RECORDING, { type: 'summaries', start, end }) as Promise<
         ScreenshotSummary[]
       >,
+    updateSummary: (at, change) =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'summary-update',
+        at,
+        change,
+      }) as Promise<void>,
+    deleteSummary: (at) =>
+      _invoke(IPC.ACTIVITY_RECORDING, { type: 'summary-delete', at }) as Promise<void>,
     getAppNames: (apps) =>
       _invoke(IPC.ACTIVITY_RECORDING, { type: 'names', apps }) as Promise<
         Record<string, string>
@@ -126,6 +136,8 @@ const ea: ElectronAPI = {
     _invoke(IPC.AI_ORGANIZE_VOICE, request) as Promise<AiVoiceResult>,
   generateWorkReview: (request: WorkReviewRequest) =>
     _invoke(IPC.AI_WORK_REVIEW, request) as Promise<WorkReviewResult>,
+  matchScreenshotSummaries: (request: AiSummaryMatchRequest) =>
+    _invoke(IPC.AI_MATCH_SUMMARIES, request) as Promise<AiSummaryMatchResult>,
   cancelVoiceOrganization: (id: string) =>
     _invoke(IPC.AI_CANCEL_VOICE, id) as Promise<void>,
   getAssistantAccessState: () =>

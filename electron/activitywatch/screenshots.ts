@@ -1,10 +1,11 @@
 import { app, desktopCapturer, powerMonitor, screen } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, lstatSync } from 'node:fs';
-import { appendFile, mkdir, writeFile, statfs, unlink } from 'node:fs/promises';
+import { appendFile, mkdir, rename, writeFile, statfs, unlink } from 'node:fs/promises';
 import { writeSecretFile } from '../secure-file';
 import {
   ActivityRecordingState,
+  SCREENSHOT_SUMMARY_CATEGORIES,
   ScreenshotSummary,
 } from '../shared-with-frontend/activity-recording.model';
 
@@ -75,6 +76,8 @@ export const createScreenshotRecorder = (
   init: () => void;
   invalidate: () => void;
   summaries: (start: number, end: number) => ScreenshotSummary[];
+  updateSummary: (at: unknown, change: unknown) => Promise<void>;
+  deleteSummary: (at: unknown) => Promise<void>;
 } => {
   let settings = { ...defaults };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,6 +91,41 @@ export const createScreenshotRecorder = (
   const config = (): string => join(app.getPath('userData'), 'screenshot-recording.json');
   const folder = (): string => join(root(), 'screenshots');
   const summaryFile = (): string => join(root(), 'screenshot-summaries.jsonl');
+  // Appends from capture and rewrites from the work records page must not interleave.
+  let fileQueue: Promise<unknown> = Promise.resolve();
+  const withFile = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = fileQueue.then(run, run);
+    fileQueue = next.catch(() => undefined);
+    return next;
+  };
+  const rewrite = (
+    at: number,
+    change: (value: Record<string, unknown>) => Record<string, unknown> | null,
+  ): Promise<void> =>
+    withFile(async () => {
+      if (!existsSync(summaryFile())) throw new Error('SUMMARY_MISSING');
+      let found = false;
+      const lines = readFileSync(summaryFile(), 'utf8')
+        .split('\n')
+        .flatMap((line) => {
+          try {
+            const value = JSON.parse(line);
+            if (value?.at !== at) return [line];
+            found = true;
+            const next = change(value);
+            return next ? [JSON.stringify(next)] : [];
+          } catch {
+            // Unreadable lines are kept as they are rather than dropped.
+            return [line];
+          }
+        });
+      if (!found) throw new Error('SUMMARY_MISSING');
+      const temporary = `${summaryFile()}.${process.pid}.tmp`;
+      await writeFile(temporary, lines.join('\n'), { mode: 0o600 });
+      await rename(temporary, summaryFile());
+    });
+  const validAt = (at: unknown): at is number =>
+    typeof at === 'number' && Number.isFinite(at);
   const schedule = (): void => {
     if (timer) clearTimeout(timer);
     if (settings.enabled)
@@ -162,10 +200,12 @@ export const createScreenshotRecorder = (
           );
           // Pausing, locking or clearing data during the request discards its result.
           if (token !== generation || !settings.summarize) return;
-          await appendFile(
-            summaryFile(),
-            JSON.stringify({ at, app: appName, ...result }) + '\n',
-            { mode: 0o600 },
+          await withFile(() =>
+            appendFile(
+              summaryFile(),
+              JSON.stringify({ at, app: appName, ...result }) + '\n',
+              { mode: 0o600 },
+            ),
           );
           await unlink(file);
           lastSummaryAt = at;
@@ -215,6 +255,8 @@ export const createScreenshotRecorder = (
                     app: value.app,
                     summary: value.summary,
                     category: value.category,
+                    ...(typeof value.taskId === 'string' ? { taskId: value.taskId } : {}),
+                    ...(value.edited === true ? { edited: true } : {}),
                   },
                 ]
               : [];
@@ -222,6 +264,33 @@ export const createScreenshotRecorder = (
             return [];
           }
         });
+    },
+    updateSummary: async (at, input) => {
+      const change = input as Record<string, unknown> | null;
+      if (
+        !validAt(at) ||
+        !change ||
+        typeof change.summary !== 'string' ||
+        !change.summary.trim() ||
+        change.summary.length > 200 ||
+        !SCREENSHOT_SUMMARY_CATEGORIES.includes(String(change.category)) ||
+        !(
+          change.taskId === null ||
+          (typeof change.taskId === 'string' && /^[\w-]{1,100}$/.test(change.taskId))
+        )
+      )
+        throw new Error('SUMMARY_CHANGE');
+      await rewrite(at, (value) => ({
+        ...value,
+        summary: (change.summary as string).trim(),
+        category: change.category,
+        taskId: change.taskId,
+        edited: true,
+      }));
+    },
+    deleteSummary: async (at) => {
+      if (!validAt(at)) throw new Error('SUMMARY_CHANGE');
+      await rewrite(at, () => null);
     },
     save: (input) => {
       const next = screenshotSettings(input);

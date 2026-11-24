@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { IPC } from './shared-with-frontend/ipc-events.const';
 import { isExternalUrlSchemeAllowed } from './shared-with-frontend/is-external-url-allowed';
 import { isLocalFileUrl, openLocalPath } from './open-url';
-import { readFileSync, watch } from 'fs';
+import { existsSync, readFileSync, watch } from 'fs';
 import { error, log } from 'electron-log/main';
 import { IS_MAC, IS_GNOME_WAYLAND } from './common.const';
 import {
@@ -228,6 +228,7 @@ export const createWindow = async ({
   // contextIsolation/nodeIntegration are what keep require/ipcRenderer out of
   // the main world, which every IPC gate (Jira, plugin node-exec) relies on.
   assertSecureWebPreferences(webPreferences, 'main');
+  const windowsIcon = path.join(process.resourcesPath, 'build', 'dailymirror.ico');
   mainWin = new BrowserWindow({
     x: mainWindowState.x,
     y: mainWindowState.y,
@@ -241,7 +242,11 @@ export const createWindow = async ({
     enableLargerThanScreen: isScreenshotMode,
     show: false,
     webPreferences,
-    icon: ICONS_FOLDER + '/icon_256x256.png',
+    // ICO lets Electron load the small and large Windows icons at their native sizes.
+    icon:
+      process.platform === 'win32' && app.isPackaged && existsSync(windowsIcon)
+        ? windowsIcon
+        : path.join(ICONS_FOLDER, 'icon_256x256.png'),
     // Wayland compatibility: disable transparent/frameless features that can cause issues
     transparent: false,
     // frame: true,

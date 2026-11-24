@@ -6,6 +6,7 @@ import {
   ActivityRecordingSettings,
   ActivityRecordingState,
   ScreenshotSummary,
+  ScreenshotSummaryChange,
 } from '../../../../electron/shared-with-frontend/activity-recording.model';
 
 @Injectable({ providedIn: 'root' })
@@ -37,6 +38,12 @@ export class ActivityRecordingService {
   }
   async summaries(start: number, end: number): Promise<ScreenshotSummary[]> {
     return window.ea.activityRecording.getSummaries(start, end);
+  }
+  async updateSummary(at: number, change: ScreenshotSummaryChange): Promise<void> {
+    return window.ea.activityRecording.updateSummary(at, change);
+  }
+  async deleteSummary(at: number): Promise<void> {
+    return window.ea.activityRecording.deleteSummary(at);
   }
   async annotate(id: string, annotation: ActivityAnnotation): Promise<void> {
     return window.ea.activityRecording.annotate(id, annotation);

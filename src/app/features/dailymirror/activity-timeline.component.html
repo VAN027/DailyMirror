@@ -310,6 +310,13 @@
                     {{ item.summary }}
                   </p>
                 }
+                <button
+                  mat-button
+                  type="button"
+                  (click)="openRecords.emit({ start: slice.start, end: slice.end })"
+                >
+                  {{ T.DM.RECORDS.VIEW | translate }}
+                </button>
               }
               @if (editing() === slice.id) {
                 <div class="activity-editor">

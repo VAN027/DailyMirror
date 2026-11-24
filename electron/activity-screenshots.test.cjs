@@ -178,3 +178,32 @@ test('summary replaces the image only after success; older settings still load',
     global.clearTimeout = clear;
   }
 });
+test('summaries can be corrected and deleted without touching other lines', async () => {
+  const root = fs.mkdtempSync(path.join(directory, 'edit-'));
+  const file = path.join(root, 'screenshot-summaries.jsonl');
+  fs.writeFileSync(
+    file,
+    [
+      { at: 1, app: 'a.exe', summary: '旧', category: '编码' },
+      { at: 2, app: 'a.exe', summary: '删', category: '文档' },
+    ]
+      .map((value) => JSON.stringify(value))
+      .join('\n') + '\nnot json\n',
+  );
+  const recorder = createScreenshotRecorder(() => root, state);
+  await recorder.updateSummary(1, { summary: ' 新 ', category: '沟通', taskId: 't-1' });
+  await recorder.deleteSummary(2);
+  assert.deepEqual(recorder.summaries(0, Infinity), [
+    { at: 1, app: 'a.exe', summary: '新', category: '沟通', taskId: 't-1', edited: true },
+  ]);
+  assert.ok(fs.readFileSync(file, 'utf8').includes('not json'));
+  await recorder.updateSummary(1, { summary: '新', category: '沟通', taskId: null });
+  assert.equal(recorder.summaries(0, Infinity)[0].taskId, undefined);
+  await assert.rejects(recorder.deleteSummary(3), /SUMMARY_MISSING/);
+  for (const change of [
+    { summary: 'x', category: 'hack', taskId: null },
+    { summary: ' ', category: '编码', taskId: null },
+    { summary: 'x', category: '编码', taskId: '../x' },
+  ])
+    await assert.rejects(recorder.updateSummary(1, change), /SUMMARY_CHANGE/);
+});

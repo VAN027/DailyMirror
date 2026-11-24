@@ -39,11 +39,28 @@ export interface ActivitySlice {
   afk: boolean | null;
   annotation?: ActivityAnnotation;
 }
+export const SCREENSHOT_SUMMARY_CATEGORIES: readonly string[] = [
+  '编码',
+  '文档',
+  '沟通',
+  '会议',
+  '资料',
+  '设计',
+  '其他',
+];
 export interface ScreenshotSummary {
   at: number;
   app: string;
   summary: string;
   category: string;
+  /** Linked by hand on the work records page; time estimates use it instead of the AI. */
+  taskId?: string;
+  edited?: boolean;
+}
+export interface ScreenshotSummaryChange {
+  summary: string;
+  category: string;
+  taskId: string | null;
 }
 export interface ActivityDay {
   slices: ActivitySlice[];
@@ -66,6 +83,8 @@ export type ActivityRecordingRequest =
   | { type: 'settings'; settings: ActivityRecordingSettings }
   | { type: 'day'; start: number; end: number }
   | { type: 'summaries'; start: number; end: number }
+  | { type: 'summary-update'; at: number; change: ScreenshotSummaryChange }
+  | { type: 'summary-delete'; at: number }
   | { type: 'annotate'; id: string; annotation: ActivityAnnotation }
   | { type: 'export' }
   | { type: 'clear' }
@@ -85,6 +104,8 @@ export interface ActivityRecordingApi {
   saveSettings(settings: ActivityRecordingSettings): Promise<ActivityRecordingState>;
   getDay(start: number, end: number): Promise<ActivityDay>;
   getSummaries(start: number, end: number): Promise<ScreenshotSummary[]>;
+  updateSummary(at: number, change: ScreenshotSummaryChange): Promise<void>;
+  deleteSummary(at: number): Promise<void>;
   annotate(id: string, annotation: ActivityAnnotation): Promise<void>;
   export(): Promise<void>;
   clear(): Promise<ActivityRecordingState>;
