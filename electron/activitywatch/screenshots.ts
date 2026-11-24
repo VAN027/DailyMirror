@@ -327,7 +327,8 @@ export const createScreenshotRecorder = (
       powerMonitor.on('suspend', lock);
       powerMonitor.on('unlock-screen', unlock);
       powerMonitor.on('resume', unlock);
-      app.on('before-quit', () => {
+      // before-quit can still be cancelled (e.g. by the close flow); will-quit cannot.
+      app.on('will-quit', () => {
         generation++;
         settings.enabled = false;
         if (timer) clearTimeout(timer);

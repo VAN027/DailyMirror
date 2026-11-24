@@ -37,8 +37,9 @@
           </div>
         }
         <collapsible
+          class="capture-section"
           [title]="T.DM.CAPTURE.TITLE | translate"
-          [isExpanded]="false"
+          [isExpanded]="expandCapture()"
         >
           <div class="activity-fields">
             <p>{{ T.DM.CAPTURE.PRIVACY | translate }}</p>

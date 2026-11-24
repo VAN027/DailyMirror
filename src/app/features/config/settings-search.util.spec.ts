@@ -1,4 +1,5 @@
 import { searchSettings, SettingsSearchTab } from './settings-search.util';
+import { T } from '../../t.const';
 
 // Translation keys are namespaced paths; the fake strips the namespace so the
 // assertions read like the English strings users actually type.
@@ -107,5 +108,22 @@ describe('searchSettings', () => {
 
   it('should return an empty array when nothing matches', () => {
     expect(searchSettings(TABS, 'zzz', translate)).toEqual([]);
+  });
+
+  it('should find a custom target by its search aliases', () => {
+    const aliases = (key: string): string =>
+      key === T.DM.CAPTURE.SEARCH_ALIASES ? '自动截图 截屏' : translate(key);
+    const results = searchSettings(
+      [...TABS, { labelKey: 'PS.TABS.Time tracking', sections: [] }],
+      '自动截图',
+      aliases,
+    );
+    expect(results[0]).toEqual(
+      jasmine.objectContaining({
+        labelKey: T.DM.CAPTURE.TITLE,
+        tabIndex: 2,
+        sectionKey: 'activity-capture',
+      }),
+    );
   });
 });

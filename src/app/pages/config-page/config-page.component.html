@@ -167,7 +167,12 @@
               {{ 'PS.TABS.TIME_TRACKING' | translate }}
             </h2>
             <section class="config-section activity-section">
-              <dm-activity-settings [isExpanded]="expandedSection === 'activity'" />
+              <dm-activity-settings
+                [isExpanded]="
+                  expandedSection === 'activity' || expandedSection === 'activity-capture'
+                "
+                [expandCapture]="expandedSection === 'activity-capture'"
+              />
             </section>
             @for (section of timeTrackingFormCfg; track section.key) {
               <section class="config-section section-{{ section.key }}">

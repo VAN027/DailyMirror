@@ -16,7 +16,6 @@ import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatSelect, MatOption, MatSelectChange } from '@angular/material/select';
 import { MatDialog } from '@angular/material/dialog';
-import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { firstValueFrom } from 'rxjs';
@@ -90,7 +89,6 @@ const MANAGE_TEMPLATES = '__manage';
     MatInput,
     MatSelect,
     MatOption,
-    RouterLink,
     TranslatePipe,
     CollapsibleComponent,
     VoiceTaskButtonComponent,

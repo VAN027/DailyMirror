@@ -314,7 +314,7 @@ export class ConfigPageComponent implements OnInit {
       .subscribe((params) => {
         if (params['tab'] !== undefined) {
           const tabIndex = parseInt(params['tab'], 10);
-          if (!isNaN(tabIndex) && tabIndex >= 0 && tabIndex < 5) {
+          if (!isNaN(tabIndex) && tabIndex >= 0 && tabIndex < 7) {
             this.selectedTabIndex = tabIndex;
             this._cd.detectChanges();
           }
@@ -322,6 +322,15 @@ export class ConfigPageComponent implements OnInit {
         if (params['section'] !== undefined) {
           this.expandedSection = params['section'];
           this._cd.detectChanges();
+        }
+        // Set by the sidebar search; same scroll as picking a result on this page.
+        const scroll = params['scroll'];
+        if (typeof scroll === 'string' && /^\.[\w-]+$/.test(scroll)) {
+          setTimeout(() => {
+            this._elRef.nativeElement
+              .querySelector(scroll)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, TAB_ANIMATION_DURATION_MS);
         }
       });
   }

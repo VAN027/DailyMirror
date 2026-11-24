@@ -13,6 +13,8 @@ export interface SettingsSearchTarget {
   sectionKey?: string;
   /** Translation key of the field label that matched, when it wasn't the title. */
   matchedLabelKey?: string;
+  /** Translation key of extra words that also find this target; never shown. */
+  aliasKey?: string;
 }
 
 /** Tab order must mirror the `mat-tab-group` in `config-page.component.html`. */
@@ -41,6 +43,22 @@ const CUSTOM_TARGETS: readonly SettingsSearchTarget[] = [
     tabIndex: 2,
     scrollSelector: '.activity-section',
     sectionKey: 'activity',
+  },
+  {
+    labelKey: T.DM.CAPTURE.TITLE,
+    aliasKey: T.DM.CAPTURE.SEARCH_ALIASES,
+    tabLabelKey: T.PS.TABS.TIME_TRACKING,
+    tabIndex: 2,
+    scrollSelector: '.capture-section',
+    sectionKey: 'activity-capture',
+  },
+  {
+    labelKey: T.DM.CAPTURE.SUMMARIZE,
+    aliasKey: T.DM.CAPTURE.SEARCH_ALIASES,
+    tabLabelKey: T.PS.TABS.TIME_TRACKING,
+    tabIndex: 2,
+    scrollSelector: '.capture-section',
+    sectionKey: 'activity-capture',
   },
   {
     labelKey: T.DM.AI.TITLE,
@@ -156,7 +174,9 @@ export const searchSettings = (
 
     return [
       ...CUSTOM_TARGETS.filter(
-        (target) => target.tabIndex === tabIndex && (isTabMatch || has(target.labelKey)),
+        (target) =>
+          target.tabIndex === tabIndex &&
+          (isTabMatch || has(target.labelKey) || has(target.aliasKey)),
       ),
       ...sectionTargets,
     ];

@@ -3685,7 +3685,6 @@
       "LOAD_ERROR": "Could not load records. Retry before generating or saving.",
       "GENERATE": "Organize with AI",
       "CONSENT": "Send tasks, task time, supplementary records and confirmed daily reviews for this period to your configured AI provider? This replaces the current review draft. Daily reviews also include text summaries from screenshot recognition, if enabled; screenshots themselves, application time, window titles and URLs are not sent. Nothing is created or scheduled automatically.",
-      "PRIVACY": "Only sends the listed work records after confirmation.",
       "GENERATING": "Organizing your records…",
       "DESKTOP_ONLY": "AI review is available in the desktop app. You can still review, supplement and save records here.",
       "INTRO": "Summary",
@@ -3844,7 +3843,8 @@
       "OPEN_SETTINGS": "Enable screenshot summaries",
       "NO_MATCH": "No matching records.",
       "ERROR": "Could not load or save work records. Please try again.",
-      "VIEW": "View in work records"
+      "VIEW": "View in work records",
+      "TASK_SEARCH": "Search tasks or projects"
     },
     "TIME_ESTIMATE": {
       "ESTIMATE": "Estimate today's time from screenshots",
@@ -3891,7 +3891,8 @@
       "SUMMARY_CONSENT": "Enable screenshot summaries? Documents, chats, notifications and anything else visible in screenshots will be sent to your configured AI endpoint; with a cloud service this content leaves this device. Pause recording or exclude apps before sensitive work.",
       "LAST_SUMMARY": "Last summary:",
       "SUMMARY_ERROR": "Screenshot summary failed; the screenshot was kept. Check that AI is enabled, the model accepts images, and the network is available.",
-      "SUMMARY_SOURCE": "Screenshot summaries (AI-generated, may be inaccurate):"
+      "SUMMARY_SOURCE": "Screenshot summaries (AI-generated, may be inaccurate):",
+      "SEARCH_ALIASES": "auto screenshot screen capture screenshot summary"
     }
   }
 }

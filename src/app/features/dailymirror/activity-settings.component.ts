@@ -51,6 +51,8 @@ export class ActivitySettingsComponent implements OnInit {
   readonly T = T;
   readonly recorder = inject(ActivityRecordingService);
   readonly isExpanded = input(false);
+  /** Opens the scheduled screenshot block too, e.g. when arriving from search. */
+  readonly expandCapture = input(false);
   readonly enabled = new FormControl(false, { nonNullable: true });
   readonly screenshotEnabled = new FormControl(false, { nonNullable: true });
   readonly screenshotSummarize = new FormControl(false, { nonNullable: true });

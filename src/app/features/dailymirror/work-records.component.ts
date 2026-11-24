@@ -14,10 +14,10 @@ import { RouterLink } from '@angular/router';
 import { MatButton } from '@angular/material/button';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
-import { MatSelect, MatOption } from '@angular/material/select';
+import { MatSelect, MatOption, MatSelectTrigger } from '@angular/material/select';
 import { MatDialog } from '@angular/material/dialog';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 import {
   ActivitySlice,
@@ -30,6 +30,7 @@ import { MsToStringPipe } from '../../ui/duration/ms-to-string.pipe';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { T } from '../../t.const';
 import { TaskService } from '../tasks/task.service';
+import { ProjectService } from '../project/project.service';
 import {
   ActivityBucket,
   activityPeriod,
@@ -60,6 +61,7 @@ const COLORS: Record<string, string> = {
     MatInput,
     MatSelect,
     MatOption,
+    MatSelectTrigger,
     MsToStringPipe,
     TranslatePipe,
   ],
@@ -152,6 +154,44 @@ const COLORS: Record<string, string> = {
         border: 1px solid;
         border-radius: var(--input-border-radius);
         padding: 0 var(--s-half);
+      }
+      .project {
+        flex: none;
+        border-radius: var(--input-border-radius);
+        padding: 0 var(--s-half);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .task-field {
+        width: 22em;
+      }
+      .task-option {
+        display: flex;
+        align-items: center;
+        gap: var(--s);
+        min-width: 0;
+      }
+      .task-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .task-search {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        padding: var(--s) var(--s2);
+        border: 0;
+        border-bottom: 1px solid var(--divider-color);
+        background: var(--card-bg);
+        color: inherit;
+        font: inherit;
+        outline: none;
       }
       .editor {
         display: flex;
@@ -302,14 +342,59 @@ const COLORS: Record<string, string> = {
                       }
                     </mat-select>
                   </mat-form-field>
-                  <mat-form-field subscriptSizing="dynamic">
+                  <mat-form-field
+                    class="task-field"
+                    subscriptSizing="dynamic"
+                  >
                     <mat-label>{{ T.DM.ACTIVITY.TASK | translate }}</mat-label>
-                    <mat-select [(ngModel)]="draftTask">
+                    <mat-select
+                      [ngModel]="draftTask"
+                      (ngModelChange)="draftTask = $event; draftTaskId.set($event)"
+                      panelWidth="420px"
+                      (openedChange)="taskQuery.set('')"
+                    >
+                      <mat-select-trigger>
+                        <span class="task-option">
+                          <span class="task-name">{{
+                            taskMap().get(draftTask || '')
+                          }}</span>
+                          @if (project(draftTask); as p) {
+                            <span
+                              class="project"
+                              [style.color]="p.color"
+                              [style.background]="p.background"
+                              >{{ p.title }}</span
+                            >
+                          }
+                        </span>
+                      </mat-select-trigger>
+                      <input
+                        class="task-search"
+                        [placeholder]="T.DM.RECORDS.TASK_SEARCH | translate"
+                        [ngModel]="taskQuery()"
+                        (ngModelChange)="taskQuery.set($event)"
+                        (keydown)="$event.key !== 'Escape' && $event.stopPropagation()"
+                      />
                       <mat-option [value]="null">{{
                         T.DM.ACTIVITY.NO_TASK | translate
                       }}</mat-option>
-                      @for (task of linkable(); track task.id) {
-                        <mat-option [value]="task.id">{{ task.title }}</mat-option>
+                      @for (task of linkableShown(); track task.id) {
+                        <mat-option
+                          [value]="task.id"
+                          [title]="task.title"
+                        >
+                          <span class="task-option">
+                            <span class="task-name">{{ task.title }}</span>
+                            @if (project(task.id); as p) {
+                              <span
+                                class="project"
+                                [style.color]="p.color"
+                                [style.background]="p.background"
+                                >{{ p.title }}</span
+                              >
+                            }
+                          </span>
+                        </mat-option>
                       }
                     </mat-select>
                   </mat-form-field>
@@ -349,6 +434,14 @@ const COLORS: Record<string, string> = {
                             (T.DM.ACTIVITY.MISSING_TASK | translate)
                         }}</span
                       >
+                      @if (project(item.taskId); as p) {
+                        <span
+                          class="project"
+                          [style.color]="p.color"
+                          [style.background]="p.background"
+                          >{{ p.title }}</span
+                        >
+                      }
                     }
                     @if (item.edited) {
                       <span>{{ T.DM.RECORDS.EDITED | translate }}</span>
@@ -395,6 +488,8 @@ export class WorkRecordsComponent {
   readonly recorder = inject(ActivityRecordingService);
   private readonly _date = inject(DateService);
   private readonly _dialog = inject(MatDialog);
+  private readonly _projects = inject(ProjectService);
+  private readonly _translate = inject(TranslateService);
   readonly categories = SCREENSHOT_SUMMARY_CATEGORIES;
   readonly tasks = toSignal(inject(TaskService).allTasks$, { initialValue: [] });
   readonly taskMap = computed(
@@ -408,6 +503,7 @@ export class WorkRecordsComponent {
   readonly filter = signal('');
   readonly query = signal('');
   readonly editingAt = signal<number | null>(null);
+  readonly taskQuery = signal('');
   readonly focusRange = signal<ActivityBucket | null>(null);
   draftText = '';
   draftCategory = '';
@@ -452,12 +548,54 @@ export class WorkRecordsComponent {
     }
     return [...groups.entries()].map(([day, items]) => ({ day, items }));
   });
+  /** Project label for a task, coloured like the project in the sidebar. */
+  private readonly _taskProjects = computed(() => {
+    const projects = new Map(
+      this._projects.list().map((project) => [project.id, project]),
+    );
+    const result = new Map<
+      string,
+      { title: string; color: string; background: string }
+    >();
+    for (const task of this.tasks()) {
+      const project = projects.get(task.projectId || '');
+      if (!project) continue;
+      const color = project.theme?.primary || 'var(--text-color-muted)';
+      result.set(task.id, {
+        title:
+          project.id === 'INBOX_PROJECT'
+            ? this._translate.instant(T.G.INBOX_PROJECT_TITLE)
+            : project.title,
+        color,
+        background: `color-mix(in srgb, ${color} 14%, transparent)`,
+      });
+    }
+    return result;
+  });
   readonly linkable = computed(() => {
     const current = this.summaries().find((item) => item.at === this.editingAt())?.taskId;
     return this.tasks().filter(
       (task) => (!task.isDone && !task.subTaskIds.length) || task.id === current,
     );
   });
+  // The selected task stays listed so the field keeps showing it while filtering.
+  readonly linkableShown = computed(() => {
+    const query = this.taskQuery().trim().toLowerCase();
+    if (!query) return this.linkable();
+    return this.linkable().filter(
+      (task) =>
+        task.id === this.draftTaskId() ||
+        task.title.toLowerCase().includes(query) ||
+        (this._taskProjects().get(task.id)?.title || '').toLowerCase().includes(query),
+    );
+  });
+  readonly draftTaskId = signal<string | null>(null);
+
+  project(
+    taskId: string | null | undefined,
+  ): { title: string; color: string; background: string } | undefined {
+    return taskId ? this._taskProjects().get(taskId) : undefined;
+  }
 
   constructor() {
     effect(() => {
@@ -516,6 +654,8 @@ export class WorkRecordsComponent {
     this.draftText = item.summary;
     this.draftCategory = item.category;
     this.draftTask = item.taskId || null;
+    this.draftTaskId.set(this.draftTask);
+    this.taskQuery.set('');
     this.editingAt.set(item.at);
   }
 

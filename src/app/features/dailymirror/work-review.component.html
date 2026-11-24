@@ -67,14 +67,6 @@
       @if (!available) {
         <p class="muted">{{ T.DM.WORK_REVIEW.DESKTOP_ONLY | translate }}</p>
       }
-      <p class="muted">
-        <a
-          routerLink="/config"
-          [queryParams]="{ section: 'ai' }"
-          >{{ T.DM.AI.TITLE | translate }}</a
-        >
-        · {{ T.DM.WORK_REVIEW.PRIVACY | translate }}
-      </p>
       @if (busy()) {
         <p role="status">{{ T.DM.WORK_REVIEW.GENERATING | translate }}</p>
         <button
