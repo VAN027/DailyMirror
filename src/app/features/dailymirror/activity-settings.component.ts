@@ -1,5 +1,6 @@
 import {
   ChangeDetectionStrategy,
+  ChangeDetectorRef,
   Component,
   DestroyRef,
   OnInit,
@@ -60,6 +61,7 @@ export class ActivitySettingsComponent implements OnInit {
   captureDisplay = '';
   captureModel = '';
   private readonly _dialog = inject(MatDialog);
+  private readonly _cd = inject(ChangeDetectorRef);
   readonly busy = signal(false);
   readonly directoryFailed = signal(false);
   readonly directoryChanged = signal(false);
@@ -87,6 +89,8 @@ export class ActivitySettingsComponent implements OnInit {
       this.recorder.state()?.screenshots?.displayId ||
       this.recorder.state()?.displays?.[0]?.id ||
       '';
+    // The values arrive after the first render; redraw so the toggles show them.
+    this._cd.markForCheck();
   }
   statusKey(status: string): string {
     const keys: Record<string, string> = {

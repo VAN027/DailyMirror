@@ -8,17 +8,16 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { DatePipe, formatDate } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslatePipe } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
-import { ScreenshotSummary } from '../../../../electron/shared-with-frontend/activity-recording.model';
+import { UNCLEAR_SUMMARY } from '../../../../electron/shared-with-frontend/activity-recording.model';
 import { DateService } from '../../core/date/date.service';
 import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
 import { MsToStringPipe } from '../../ui/duration/ms-to-string.pipe';
 import { T } from '../../t.const';
-import { ProjectService } from '../project/project.service';
 import { Task } from '../tasks/task.model';
 import { TaskService } from '../tasks/task.service';
 import { WorklogService } from '../worklog/worklog.service';
@@ -26,13 +25,11 @@ import { activityPeriod } from './activity-overview.util';
 import { ActivityRecordingService } from './activity-recording.service';
 import {
   estimateTaskTime,
+  missingTime,
   TaskTimeEstimate,
   TaskTimeSuggestion,
   taskTimeSuggestions,
 } from './screenshot-time.util';
-
-// Keeps each request under the main process limits of 200 lines and 100 KB.
-const CHUNK = 100;
 
 @Component({
   selector: 'dm-screenshot-time',
@@ -152,7 +149,6 @@ export class ScreenshotTimeComponent {
   readonly tasks = input<Task[]>([]);
   private readonly _activity = inject(ActivityRecordingService);
   private readonly _taskService = inject(TaskService);
-  private readonly _projects = inject(ProjectService);
   private readonly _date = inject(DateService);
   private readonly _dialog = inject(MatDialog);
   private readonly _worklog = inject(WorklogService);
@@ -202,7 +198,7 @@ export class ScreenshotTimeComponent {
         this._activity.refresh(),
       ]);
       if (generation !== this._generation) return;
-      const useful = summaries.filter((item) => item.summary !== '无法判断');
+      const useful = summaries.filter((item) => item.summary !== UNCLEAR_SUMMARY);
       const tasks = this._candidates().slice(0, 200);
       if (!useful.length || !tasks.length) {
         this.status.set(T.DM.TIME_ESTIMATE.EMPTY);
@@ -223,34 +219,16 @@ export class ScreenshotTimeComponent {
             .afterClosed(),
         );
         if (!confirmed || generation !== this._generation) return;
-        const projects = new Map(
-          this._projects.list().map((project) => [project.id, project.title]),
+        const result = await this._activity.matchSummaries(
+          pending.map((position) => useful[position]),
+          this._activity.taskRows(tasks),
         );
-        const list = tasks.map((task) => ({
-          id: task.id,
-          title: task.title.slice(0, 200),
-          project: (projects.get(task.projectId || '') || '').slice(0, 200),
-        }));
-        for (let index = 0; index < pending.length; index += CHUNK) {
-          const chunk = pending.slice(index, index + CHUNK);
-          const result = await window.ea.matchScreenshotSummaries({
-            id: crypto.randomUUID(),
-            tasks: list,
-            summaries: chunk.map((position) => this._line(useful[position])),
-          });
-          if (generation !== this._generation) return;
-          if (result.status !== 'ok') {
-            this.status.set(
-              result.status === 'disabled'
-                ? T.DM.WORK_REVIEW.AI_DISABLED
-                : T.DM.TIME_ESTIMATE.ERROR,
-            );
-            return;
-          }
-          chunk.forEach(
-            (position, offset) => (matches[position] = result.matches[offset]),
-          );
+        if (generation !== this._generation) return;
+        if (result === 'disabled') {
+          this.status.set(T.DM.WORK_REVIEW.AI_DISABLED);
+          return;
         }
+        pending.forEach((position, offset) => (matches[position] = result[offset]));
       }
       const interval =
         (this._activity.state()?.screenshots?.intervalSeconds ?? 300) * 1000;
@@ -273,8 +251,8 @@ export class ScreenshotTimeComponent {
         // Re-read the task: it may have been timed or edited since the estimate.
         const task = this._candidates().find((entry) => entry.id === item.task.id);
         const current = task?.timeSpentOnDay?.[day] || 0;
-        const delta = Math.round((item.ms - current) / 60000) * 60000;
-        if (!task || delta < 5 * 60000) continue;
+        const delta = missingTime(item.ms, current);
+        if (!task || !delta) continue;
         await this._taskService.updateEverywhere(task.id, {
           timeSpentOnDay: { ...task.timeSpentOnDay, [day]: current + delta },
         });
@@ -286,12 +264,5 @@ export class ScreenshotTimeComponent {
     } finally {
       this.busy.set(false);
     }
-  }
-
-  private _line(item: ScreenshotSummary): string {
-    return `${formatDate(item.at, 'HH:mm', 'en')} ${item.category} ${item.summary}`.slice(
-      0,
-      300,
-    );
   }
 }

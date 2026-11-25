@@ -73,6 +73,12 @@ export const estimateTaskTime = (
   return result;
 };
 
+/** Whole minutes an estimate adds on top of tracked time; 0 when under five minutes. */
+export const missingTime = (estimateMs: number, current: number): number => {
+  const delta = Math.round((estimateMs - current) / MINUTE) * MINUTE;
+  return delta >= 5 * MINUTE ? delta : 0;
+};
+
 /** Only adds time: tasks already tracked within five minutes of the estimate are left alone. */
 export const taskTimeSuggestions = (
   estimates: Map<string, TaskTimeEstimate>,
@@ -83,8 +89,8 @@ export const taskTimeSuggestions = (
     const estimate = estimates.get(task.id);
     if (!estimate) return [];
     const current = task.timeSpentOnDay?.[day] || 0;
-    const delta = Math.round((estimate.ms - current) / MINUTE) * MINUTE;
-    return delta >= 5 * MINUTE ? [{ ...estimate, task, current, delta }] : [];
+    const delta = missingTime(estimate.ms, current);
+    return delta ? [{ ...estimate, task, current, delta }] : [];
   });
 
 /** Active time per summary category. Hand links belong to tasks, not categories, so they are ignored. */

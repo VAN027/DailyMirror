@@ -1,4 +1,5 @@
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { formatDate } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { TaskService } from '../tasks/task.service';
 import { ProjectService } from '../project/project.service';
@@ -41,11 +42,46 @@ export class ActivityRecordingService {
     });
   }
 
-  /** Unfinished leaf tasks, most recently timed first, at most 50. */
-  taskContext(): ScreenshotTaskContext {
+  /** Rows the AI may pick from, trimmed to the main process limits. */
+  taskRows(tasks: Task[]): ScreenshotTaskContext['tasks'] {
     const projects = new Map(
       this._projects.list().map((project) => [project.id, project.title]),
     );
+    return tasks.map((task) => ({
+      id: task.id,
+      title: task.title.slice(0, 200),
+      project: (projects.get(task.projectId || '') || '').slice(0, 200),
+    }));
+  }
+
+  /** Task id per summary (null where none fits), in batches the main process accepts. */
+  async matchSummaries(
+    items: ScreenshotSummary[],
+    tasks: ScreenshotTaskContext['tasks'],
+  ): Promise<(string | null)[] | 'disabled'> {
+    const matches: (string | null)[] = [];
+    for (let index = 0; index < items.length; index += 100) {
+      const result = await window.ea.matchScreenshotSummaries({
+        id: crypto.randomUUID(),
+        tasks,
+        summaries: items
+          .slice(index, index + 100)
+          .map((item) =>
+            `${formatDate(item.at, 'HH:mm', 'en')} ${item.category} ${item.summary}`.slice(
+              0,
+              300,
+            ),
+          ),
+      });
+      if (result.status === 'disabled') return 'disabled';
+      if (result.status !== 'ok') throw new Error('MATCH');
+      matches.push(...result.matches);
+    }
+    return matches;
+  }
+
+  /** Unfinished leaf tasks, most recently timed first, at most 50. */
+  taskContext(): ScreenshotTaskContext {
     const lastDay = (task: { timeSpentOnDay?: Record<string, number> }): string =>
       Object.keys(task.timeSpentOnDay || {})
         .sort()
@@ -56,13 +92,11 @@ export class ActivityRecordingService {
         (a, b) =>
           lastDay(b).localeCompare(lastDay(a)) || (b.created || 0) - (a.created || 0),
       )
-      .slice(0, 50)
-      .map((task) => ({
-        id: task.id,
-        title: task.title.slice(0, 200),
-        project: (projects.get(task.projectId || '') || '').slice(0, 200),
-      }));
-    return { currentTaskId: this._tasks.currentTaskId() ?? null, tasks };
+      .slice(0, 50);
+    return {
+      currentTaskId: this._tasks.currentTaskId() ?? null,
+      tasks: this.taskRows(tasks),
+    };
   }
   async refresh(): Promise<void> {
     if (!this.available) return;

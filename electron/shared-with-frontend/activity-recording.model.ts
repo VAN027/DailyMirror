@@ -48,6 +48,8 @@ export const SCREENSHOT_SUMMARY_CATEGORIES: readonly string[] = [
   '设计',
   '其他',
 ];
+/** What the AI writes when a screenshot shows nothing recognisable; such records are skipped. */
+export const UNCLEAR_SUMMARY = '无法判断';
 export interface ScreenshotSummary {
   at: number;
   app: string;

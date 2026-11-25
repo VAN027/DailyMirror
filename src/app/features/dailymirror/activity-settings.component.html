@@ -17,6 +17,7 @@
               ' · ' +
               (statusKey(recorder.state()?.status || 'off') | translate),
             disabled: busy() || !recorder.state(),
+            checked: enabled.value,
           },
         }"
         (changed)="save()"
@@ -46,7 +47,11 @@
             <formly-field-mat-slide-toggle
               [field]="{
                 formControl: screenshotEnabled,
-                props: { label: T.DM.CAPTURE.ENABLE | translate, disabled: busy() },
+                props: {
+                  label: T.DM.CAPTURE.ENABLE | translate,
+                  disabled: busy(),
+                  checked: screenshotEnabled.value,
+                },
               }"
               (changed)="saveScreenshots()"
             />
@@ -71,7 +76,11 @@
             <formly-field-mat-slide-toggle
               [field]="{
                 formControl: screenshotSummarize,
-                props: { label: T.DM.CAPTURE.SUMMARIZE | translate, disabled: busy() },
+                props: {
+                  label: T.DM.CAPTURE.SUMMARIZE | translate,
+                  disabled: busy(),
+                  checked: screenshotSummarize.value,
+                },
               }"
               (changed)="saveScreenshots()"
             />

@@ -2,7 +2,10 @@ import {
   WorkReviewDraft,
   WorkReviewSource,
 } from '../../../../electron/shared-with-frontend/work-review.model';
-import { ScreenshotSummary } from '../../../../electron/shared-with-frontend/activity-recording.model';
+import {
+  ScreenshotSummary,
+  UNCLEAR_SUMMARY,
+} from '../../../../electron/shared-with-frontend/activity-recording.model';
 import { Task } from '../tasks/task.model';
 import { activityPeriod } from './activity-overview.util';
 import { getDbDateStr } from '../../util/get-db-date-str';
@@ -137,7 +140,7 @@ export const reviewActivitySources = (
 ): WorkReviewSource[] => {
   const groups = new Map<string, { day: string; category: string; texts: Set<string> }>();
   for (const item of summaries) {
-    if (item.summary === '无法判断') continue;
+    if (item.summary === UNCLEAR_SUMMARY) continue;
     const day = getDbDateStr(new Date(item.at - offset));
     if (day < start || day > end) continue;
     const key = `${day}:${item.category}`;

@@ -16,13 +16,14 @@ import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatSelect, MatOption, MatSelectTrigger } from '@angular/material/select';
 import { MatDialog } from '@angular/material/dialog';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, interval } from 'rxjs';
 import {
   ActivitySlice,
   SCREENSHOT_SUMMARY_CATEGORIES,
   ScreenshotSummary,
+  UNCLEAR_SUMMARY,
 } from '../../../../electron/shared-with-frontend/activity-recording.model';
 import { DateService } from '../../core/date/date.service';
 import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
@@ -241,15 +242,39 @@ const COLORS: Record<string, string> = {
       <p role="status">{{ T.DM.ACTIVITY.LOADING | translate }}</p>
     } @else if (!summaries().length) {
       <section class="card empty">
-        <h3>{{ T.DM.RECORDS.EMPTY_TITLE | translate }}</h3>
-        <p class="muted">{{ T.DM.RECORDS.EMPTY | translate }}</p>
-        <a
-          mat-flat-button
-          color="primary"
-          routerLink="/config"
-          [queryParams]="{ tab: 2, section: 'activity' }"
-          >{{ T.DM.RECORDS.OPEN_SETTINGS | translate }}</a
-        >
+        @if (emptyState() === 'waiting') {
+          <h3>{{ T.DM.RECORDS.WAITING_TITLE | translate }}</h3>
+          <p class="muted">
+            {{
+              T.DM.RECORDS.WAITING
+                | translate: { seconds: recorder.state()?.screenshots?.intervalSeconds }
+            }}
+            @if (recorder.state()?.screenshots?.lastSavedAt; as at) {
+              {{ T.DM.CAPTURE.LAST_CAPTURE | translate }} {{ at | date: 'HH:mm:ss' }}
+            }
+          </p>
+          @if (recorder.state()?.screenshots?.summaryError) {
+            <p role="alert">{{ T.DM.CAPTURE.SUMMARY_ERROR | translate }}</p>
+          }
+          <button
+            mat-button
+            type="button"
+            [disabled]="loading()"
+            (click)="load(day(), days())"
+          >
+            {{ T.DM.ACTIVITY.REFRESH | translate }}
+          </button>
+        } @else {
+          <h3>{{ T.DM.RECORDS.EMPTY_TITLE | translate }}</h3>
+          <p class="muted">{{ emptyText() | translate }}</p>
+          <a
+            mat-flat-button
+            color="primary"
+            routerLink="/config"
+            [queryParams]="{ tab: 2, section: 'activity-capture' }"
+            >{{ T.DM.RECORDS.OPEN_SETTINGS | translate }}</a
+          >
+        }
       </section>
     } @else {
       <section class="card">
@@ -577,6 +602,23 @@ export class WorkRecordsComponent {
   readonly taskQuery = signal('');
   readonly focusRange = signal<ActivityBucket | null>(null);
   readonly linking = signal(false);
+  /** Why there are no records yet: still waiting for the first capture, or a switch is off. */
+  readonly emptyState = computed(() => {
+    const state = this.recorder.state();
+    if (!state?.enabled || state.paused) return 'off';
+    if (!state.screenshots?.enabled) return 'capture-off';
+    if (!state.screenshots.summarize) return 'summarize-off';
+    return 'waiting';
+  });
+  readonly emptyText = computed(
+    () =>
+      ({
+        off: T.DM.RECORDS.EMPTY_OFF,
+        'capture-off': T.DM.RECORDS.EMPTY,
+        'summarize-off': T.DM.RECORDS.EMPTY_NO_SUMMARIZE,
+        waiting: T.DM.RECORDS.EMPTY,
+      })[this.emptyState()],
+  );
   readonly UNLINKED = '__unlinked';
   draftText = '';
   draftCategory = '';
@@ -599,7 +641,7 @@ export class WorkRecordsComponent {
   /** Unlinked records made before capture-time linking existed. */
   readonly legacy = computed(() =>
     this.summaries().filter(
-      (item) => !item.taskId && !item.linkTried && item.summary !== '无法判断',
+      (item) => !item.taskId && !item.linkTried && item.summary !== UNCLEAR_SUMMARY,
     ),
   );
   readonly activeMs = computed(() =>
@@ -691,6 +733,16 @@ export class WorkRecordsComponent {
       const focus = this.focus();
       untracked(() => this.focusRange.set(focus));
     });
+    interval(60000)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        if (
+          !this.loading() &&
+          !this.summaries().length &&
+          this.emptyState() === 'waiting'
+        )
+          void this.load(this.day(), this.days());
+      });
   }
 
   color(category: string): string {
@@ -819,24 +871,12 @@ export class WorkRecordsComponent {
     this.linking.set(true);
     this.failed.set(false);
     try {
-      const links: { at: number; taskId: string | null }[] = [];
-      for (let index = 0; index < items.length; index += 100) {
-        const chunk = items.slice(index, index + 100);
-        const result = await window.ea.matchScreenshotSummaries({
-          id: crypto.randomUUID(),
-          tasks,
-          summaries: chunk.map((item) =>
-            `${new Date(item.at).toTimeString().slice(0, 5)} ${item.category} ${item.summary}`.slice(
-              0,
-              300,
-            ),
-          ),
-        });
-        if (result.status !== 'ok') throw new Error('MATCH');
-        chunk.forEach((item, offset) =>
-          links.push({ at: item.at, taskId: result.matches[offset] }),
-        );
-      }
+      const matches = await this.recorder.matchSummaries(items, tasks);
+      if (matches === 'disabled') throw new Error('MATCH');
+      const links = items.map((item, offset) => ({
+        at: item.at,
+        taskId: matches[offset],
+      }));
       await this.recorder.linkSummaries(links);
       const byAt = new Map(links.map((link) => [link.at, link.taskId]));
       this.summaries.update((list) =>

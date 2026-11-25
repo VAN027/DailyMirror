@@ -1,6 +1,7 @@
 import {
   categoryTime,
   estimateTaskTime,
+  missingTime,
   taskTimeSuggestions,
 } from './screenshot-time.util';
 import { createTask } from '../tasks/task.test-helper';
@@ -83,5 +84,11 @@ describe('screenshot time estimate', () => {
       ['编码', 3.5 * m],
       ['资料', 3.5 * m],
     ]);
+  });
+
+  it('adds whole minutes only when five or more are missing', () => {
+    expect(missingTime(27.6 * m, 10 * m)).toBe(18 * m);
+    expect(missingTime(14.4 * m, 10 * m)).toBe(0);
+    expect(missingTime(5 * m, 10 * m)).toBe(0);
   });
 });
