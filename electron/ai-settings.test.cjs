@@ -448,6 +448,20 @@ test('screenshot summaries are parsed strictly', () => {
     JSON.stringify({ summary: 'x'.repeat(201) }),
   ])
     assert.throws(() => ai.parseScreenshotSummary(bad));
+  const ids = new Set(['t1']);
+  assert.equal(
+    ai.parseScreenshotSummary('{"summary":"x","category":"文档","taskId":"t1"}', ids)
+      .taskId,
+    't1',
+  );
+  for (const taskId of ['"invented"', 'null'])
+    assert.equal(
+      ai.parseScreenshotSummary(
+        `{"summary":"x","category":"文档","taskId":${taskId}}`,
+        ids,
+      ).taskId,
+      undefined,
+    );
 });
 test('activity summaries can support progress but never a completion', async () => {
   configure();

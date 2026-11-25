@@ -155,6 +155,31 @@ const COLORS: Record<string, string> = {
         border-radius: var(--input-border-radius);
         padding: 0 var(--s-half);
       }
+      .source {
+        font-size: 11px;
+        border-radius: var(--input-border-radius);
+        padding: 0 var(--s-half);
+        background: var(--extra-border-color);
+      }
+      .source.timer {
+        color: var(--color-success);
+      }
+      .source.manual {
+        color: var(--c-primary);
+      }
+      .unlinked {
+        color: var(--color-warning);
+      }
+      .banner {
+        display: flex;
+        align-items: center;
+        gap: var(--s);
+        flex-wrap: wrap;
+        padding: var(--s) var(--s2);
+        margin-bottom: var(--s);
+        border-radius: var(--card-border-radius);
+        background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+      }
       .project {
         flex: none;
         border-radius: var(--input-border-radius);
@@ -241,6 +266,14 @@ const COLORS: Record<string, string> = {
             ><strong>{{ linkedCount() }}</strong
             ><span class="muted">{{ T.DM.RECORDS.LINKED | translate }}</span></span
           >
+          @if (unlinkedCount()) {
+            <span
+              ><strong class="unlinked">{{ unlinkedCount() }}</strong
+              ><span class="muted">{{
+                T.DM.RECORDS.UNLINKED_COUNT | translate
+              }}</span></span
+            >
+          }
         </div>
         @if (categoryTimes().length) {
           <div class="stack">
@@ -282,6 +315,23 @@ const COLORS: Record<string, string> = {
             </button>
           </div>
         }
+        @if (legacy().length) {
+          <div class="banner">
+            <span>{{ T.DM.RECORDS.LEGACY | translate: { count: legacy().length } }}</span>
+            <span class="spacer"></span>
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              [disabled]="linking() || saving()"
+              (click)="linkLegacy()"
+            >
+              {{
+                (linking() ? T.DM.RECORDS.LINKING : T.DM.RECORDS.LINK_LEGACY) | translate
+              }}
+            </button>
+          </div>
+        }
         <div class="filters">
           @for (category of filters(); track category) {
             <button
@@ -297,6 +347,17 @@ const COLORS: Record<string, string> = {
             </button>
           }
           <span class="spacer"></span>
+          @if (unlinkedCount()) {
+            <button
+              mat-button
+              type="button"
+              class="unlinked"
+              [class.on]="filter() === UNLINKED"
+              (click)="filter.set(filter() === UNLINKED ? '' : UNLINKED)"
+            >
+              {{ T.DM.RECORDS.UNLINKED | translate }} · {{ unlinkedCount() }}
+            </button>
+          }
           <mat-form-field subscriptSizing="dynamic">
             <mat-label>{{ T.DM.RECORDS.SEARCH | translate }}</mat-label>
             <input
@@ -442,6 +503,16 @@ const COLORS: Record<string, string> = {
                           >{{ p.title }}</span
                         >
                       }
+                      <span
+                        class="source"
+                        [class.timer]="item.linkSource === 'timer'"
+                        [class.manual]="item.linkSource === 'manual'"
+                        >{{ sourceLabel(item) | translate }}</span
+                      >
+                    } @else {
+                      <span class="unlinked">{{
+                        T.DM.RECORDS.NOT_LINKED | translate
+                      }}</span>
                     }
                     @if (item.edited) {
                       <span>{{ T.DM.RECORDS.EDITED | translate }}</span>
@@ -505,6 +576,8 @@ export class WorkRecordsComponent {
   readonly editingAt = signal<number | null>(null);
   readonly taskQuery = signal('');
   readonly focusRange = signal<ActivityBucket | null>(null);
+  readonly linking = signal(false);
+  readonly UNLINKED = '__unlinked';
   draftText = '';
   draftCategory = '';
   draftTask: string | null = null;
@@ -519,6 +592,15 @@ export class WorkRecordsComponent {
   ]);
   readonly linkedCount = computed(
     () => this.summaries().filter((item) => item.taskId).length,
+  );
+  readonly unlinkedCount = computed(
+    () => this.summaries().filter((item) => !item.taskId).length,
+  );
+  /** Unlinked records made before capture-time linking existed. */
+  readonly legacy = computed(() =>
+    this.summaries().filter(
+      (item) => !item.taskId && !item.linkTried && item.summary !== '无法判断',
+    ),
   );
   readonly activeMs = computed(() =>
     this.slices()
@@ -541,7 +623,9 @@ export class WorkRecordsComponent {
     const offset = this._date.getStartOfNextDayDiffMs();
     const groups = new Map<string, ScreenshotSummary[]>();
     for (const item of [...this.summaries()].sort((a, b) => b.at - a.at)) {
-      if (this.filter() && item.category !== this.filter()) continue;
+      if (this.filter() === this.UNLINKED) {
+        if (item.taskId) continue;
+      } else if (this.filter() && item.category !== this.filter()) continue;
       if (query && !item.summary.toLowerCase().includes(query)) continue;
       const day = getDbDateStr(new Date(item.at - offset));
       groups.set(day, [...(groups.get(day) || []), item]);
@@ -612,6 +696,13 @@ export class WorkRecordsComponent {
   color(category: string): string {
     return `var(${COLORS[category] || '--text-color-muted'})`;
   }
+  sourceLabel(item: ScreenshotSummary): string {
+    return item.linkSource === 'timer'
+      ? T.DM.RECORDS.SOURCE_TIMER
+      : item.linkSource === 'auto'
+        ? T.DM.RECORDS.SOURCE_AUTO
+        : T.DM.RECORDS.SOURCE_MANUAL;
+  }
   countOf(category: string): number {
     return this.summaries().filter((item) => item.category === category).length;
   }
@@ -675,6 +766,7 @@ export class WorkRecordsComponent {
                 summary,
                 category: change.category,
                 taskId: change.taskId || undefined,
+                linkSource: change.taskId ? ('manual' as const) : undefined,
                 edited: true,
               }
             : entry,
@@ -707,6 +799,59 @@ export class WorkRecordsComponent {
       this.failed.set(true);
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  /** One batch for older records, with the same matcher as the time estimate. */
+  async linkLegacy(): Promise<void> {
+    const items = this.legacy();
+    if (!items.length || this.linking() || !window.ea?.matchScreenshotSummaries) return;
+    const confirmed = await firstValueFrom(
+      this._dialog
+        .open(DialogConfirmComponent, {
+          data: { title: T.DM.RECORDS.LINK_LEGACY, message: T.DM.RECORDS.LINK_CONSENT },
+        })
+        .afterClosed(),
+    );
+    if (!confirmed) return;
+    const tasks = this.recorder.taskContext().tasks;
+    if (!tasks.length) return;
+    this.linking.set(true);
+    this.failed.set(false);
+    try {
+      const links: { at: number; taskId: string | null }[] = [];
+      for (let index = 0; index < items.length; index += 100) {
+        const chunk = items.slice(index, index + 100);
+        const result = await window.ea.matchScreenshotSummaries({
+          id: crypto.randomUUID(),
+          tasks,
+          summaries: chunk.map((item) =>
+            `${new Date(item.at).toTimeString().slice(0, 5)} ${item.category} ${item.summary}`.slice(
+              0,
+              300,
+            ),
+          ),
+        });
+        if (result.status !== 'ok') throw new Error('MATCH');
+        chunk.forEach((item, offset) =>
+          links.push({ at: item.at, taskId: result.matches[offset] }),
+        );
+      }
+      await this.recorder.linkSummaries(links);
+      const byAt = new Map(links.map((link) => [link.at, link.taskId]));
+      this.summaries.update((list) =>
+        list.map((item) => {
+          if (item.taskId || !byAt.has(item.at)) return item;
+          const taskId = byAt.get(item.at);
+          return taskId
+            ? { ...item, taskId, linkSource: 'auto' as const, linkTried: true }
+            : { ...item, linkTried: true };
+        }),
+      );
+    } catch {
+      this.failed.set(true);
+    } finally {
+      this.linking.set(false);
     }
   }
 }

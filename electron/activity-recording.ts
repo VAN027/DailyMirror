@@ -564,6 +564,9 @@ export const initActivityRecording = (): void => {
       await app.whenReady();
       if (!record(request)) throw new Error('ACTIVITY_REQUEST');
       if (request.type === 'names') return getAppNames(request.apps);
+      // Only updates memory, so it must not wait behind slow serial operations.
+      if (request.type === 'task-context')
+        return screenshots.setTaskContext(request.context);
       const run = async (): Promise<unknown> => {
         switch (request.type) {
           case 'state':
@@ -600,6 +603,9 @@ export const initActivityRecording = (): void => {
           case 'summary-delete':
             assertActivityDirectory(dataRoot(), defaultDataRoot());
             return screenshots.deleteSummary(request.at);
+          case 'summary-links':
+            assertActivityDirectory(dataRoot(), defaultDataRoot());
+            return screenshots.linkSummaries(request.links);
           case 'annotate':
             annotate(request.id, request.annotation);
             return;

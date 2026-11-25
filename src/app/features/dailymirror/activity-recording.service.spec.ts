@@ -1,4 +1,9 @@
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { of } from 'rxjs';
 import { ActivityRecordingService } from './activity-recording.service';
+import { TaskService } from '../tasks/task.service';
+import { ProjectService } from '../project/project.service';
 import { ActivityRecordingState } from '../../../../electron/shared-with-frontend/activity-recording.model';
 
 describe('ActivityRecordingService', () => {
@@ -22,7 +27,16 @@ describe('ActivityRecordingService', () => {
         .and.resolveTo({ ...initial, enabled: true, status: 'recording' }),
     };
     (window as unknown as { ea: unknown }).ea = { activityRecording: bridge };
-    service = new ActivityRecordingService();
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: TaskService,
+          useValue: { allTasks$: of([]), currentTaskId: () => null },
+        },
+        { provide: ProjectService, useValue: { list: signal([]) } },
+      ],
+    });
+    service = TestBed.runInInjectionContext(() => new ActivityRecordingService());
     Object.defineProperty(service, 'available', { value: true });
   });
   afterEach(() => {

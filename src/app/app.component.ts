@@ -1,3 +1,4 @@
+import { ActivityRecordingService } from './features/dailymirror/activity-recording.service';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -183,6 +184,8 @@ export class AppComponent implements OnDestroy, AfterViewInit {
   readonly _store = inject(Store);
   private _sectionService = inject(SectionService);
   private _browserTitleService = inject(BrowserTitleService);
+  // Created at app start so screenshot summaries can link to tasks on any page.
+  private _activityRecordingService = inject(ActivityRecordingService);
   private _hasShownLegacyFileBgSnack = false;
   readonly T = T;
   readonly TODAY_TAG_ID = TODAY_TAG.id;

@@ -53,9 +53,18 @@ export interface ScreenshotSummary {
   app: string;
   summary: string;
   category: string;
-  /** Linked by hand on the work records page; time estimates use it instead of the AI. */
+  /** Task this record belongs to; time estimates and reviews use it instead of asking the AI. */
   taskId?: string;
+  /** timer: tracked at capture; auto: judged by the AI; manual: set by hand. */
+  linkSource?: 'timer' | 'auto' | 'manual';
+  /** Linking was already attempted (at capture or in a batch); unset only on older records. */
+  linkTried?: boolean;
   edited?: boolean;
+}
+/** Tasks the AI may pick from while summarizing a screenshot; pushed by the renderer. */
+export interface ScreenshotTaskContext {
+  currentTaskId: string | null;
+  tasks: { id: string; title: string; project: string }[];
 }
 export interface ScreenshotSummaryChange {
   summary: string;
@@ -85,6 +94,8 @@ export type ActivityRecordingRequest =
   | { type: 'summaries'; start: number; end: number }
   | { type: 'summary-update'; at: number; change: ScreenshotSummaryChange }
   | { type: 'summary-delete'; at: number }
+  | { type: 'task-context'; context: ScreenshotTaskContext }
+  | { type: 'summary-links'; links: { at: number; taskId: string | null }[] }
   | { type: 'annotate'; id: string; annotation: ActivityAnnotation }
   | { type: 'export' }
   | { type: 'clear' }
@@ -106,6 +117,8 @@ export interface ActivityRecordingApi {
   getSummaries(start: number, end: number): Promise<ScreenshotSummary[]>;
   updateSummary(at: number, change: ScreenshotSummaryChange): Promise<void>;
   deleteSummary(at: number): Promise<void>;
+  setTaskContext(context: ScreenshotTaskContext): Promise<void>;
+  linkSummaries(links: { at: number; taskId: string | null }[]): Promise<number>;
   annotate(id: string, annotation: ActivityAnnotation): Promise<void>;
   export(): Promise<void>;
   clear(): Promise<ActivityRecordingState>;

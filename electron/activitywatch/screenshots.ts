@@ -7,6 +7,7 @@ import {
   ActivityRecordingState,
   SCREENSHOT_SUMMARY_CATEGORIES,
   ScreenshotSummary,
+  ScreenshotTaskContext,
 } from '../shared-with-frontend/activity-recording.model';
 
 interface Settings {
@@ -28,7 +29,39 @@ export type ScreenshotSummarizer = (
   app: string,
   model: string,
   id: string,
-) => Promise<{ summary: string; category: string }>;
+  context?: {
+    tasks: ScreenshotTaskContext['tasks'];
+    previous?: { summary: string; taskId?: string };
+  },
+) => Promise<{ summary: string; category: string; taskId?: string }>;
+const TASK_ID = /^[\w-]{1,100}$/;
+export const screenshotTaskContext = (input: unknown): ScreenshotTaskContext => {
+  const value = input as Partial<ScreenshotTaskContext> | null;
+  if (
+    !value ||
+    !(
+      value.currentTaskId === null ||
+      (typeof value.currentTaskId === 'string' && TASK_ID.test(value.currentTaskId))
+    ) ||
+    !Array.isArray(value.tasks) ||
+    value.tasks.length > 50 ||
+    !value.tasks.every(
+      (task) =>
+        !!task &&
+        typeof task.id === 'string' &&
+        TASK_ID.test(task.id) &&
+        typeof task.title === 'string' &&
+        task.title.length <= 200 &&
+        typeof task.project === 'string' &&
+        task.project.length <= 200,
+    )
+  )
+    throw new Error('TASK_CONTEXT');
+  return {
+    currentTaskId: value.currentTaskId ?? null,
+    tasks: value.tasks.map(({ id, title, project }) => ({ id, title, project })),
+  };
+};
 export const screenshotSettings = (input: unknown): Settings => {
   const value = input as Partial<Settings> | null;
   if (
@@ -78,6 +111,8 @@ export const createScreenshotRecorder = (
   summaries: (start: number, end: number) => ScreenshotSummary[];
   updateSummary: (at: unknown, change: unknown) => Promise<void>;
   deleteSummary: (at: unknown) => Promise<void>;
+  setTaskContext: (input: unknown) => void;
+  linkSummaries: (input: unknown) => Promise<number>;
 } => {
   let settings = { ...defaults };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,6 +123,8 @@ export const createScreenshotRecorder = (
   let error = false;
   let lastSummaryAt: number | undefined;
   let summaryError = false;
+  let taskContext: ScreenshotTaskContext = { currentTaskId: null, tasks: [] };
+  let previous: { summary: string; taskId?: string } | undefined;
   const config = (): string => join(app.getPath('userData'), 'screenshot-recording.json');
   const folder = (): string => join(root(), 'screenshots');
   const summaryFile = (): string => join(root(), 'screenshot-summaries.jsonl');
@@ -98,32 +135,37 @@ export const createScreenshotRecorder = (
     fileQueue = next.catch(() => undefined);
     return next;
   };
-  const rewrite = (
-    at: number,
-    change: (value: Record<string, unknown>) => Record<string, unknown> | null,
-  ): Promise<void> =>
+  type Change = (value: Record<string, unknown>) => Record<string, unknown> | null;
+  /** Rewrites the lines whose `at` has a change; returns how many lines changed. */
+  const rewriteMany = (changes: Map<number, Change>): Promise<number> =>
     withFile(async () => {
-      if (!existsSync(summaryFile())) throw new Error('SUMMARY_MISSING');
-      let found = false;
+      if (!existsSync(summaryFile())) return 0;
+      let found = 0;
       const lines = readFileSync(summaryFile(), 'utf8')
         .split('\n')
         .flatMap((line) => {
           try {
             const value = JSON.parse(line);
-            if (value?.at !== at) return [line];
-            found = true;
+            const change = changes.get(value?.at);
+            if (!change) return [line];
             const next = change(value);
+            if (next === value) return [line];
+            found++;
             return next ? [JSON.stringify(next)] : [];
           } catch {
             // Unreadable lines are kept as they are rather than dropped.
             return [line];
           }
         });
-      if (!found) throw new Error('SUMMARY_MISSING');
+      if (!found) return 0;
       const temporary = `${summaryFile()}.${process.pid}.tmp`;
       await writeFile(temporary, lines.join('\n'), { mode: 0o600 });
       await rename(temporary, summaryFile());
+      return found;
     });
+  const rewrite = async (at: number, change: Change): Promise<void> => {
+    if (!(await rewriteMany(new Map([[at, change]])))) throw new Error('SUMMARY_MISSING');
+  };
   const validAt = (at: unknown): at is number =>
     typeof at === 'number' && Number.isFinite(at);
   const schedule = (): void => {
@@ -191,22 +233,31 @@ export const createScreenshotRecorder = (
       if (settings.summarize && summarize) {
         const appName = initial.sample!.app;
         const width = Math.min(1280, source.thumbnail.getSize().width);
+        // A task being timed is the strongest evidence; the AI only links when none is.
+        const timed = taskContext.currentTaskId;
         try {
           const result = await summarize(
             source.thumbnail.resize({ width }).toJPEG(70),
             appName,
             settings.model,
             `screenshot-${at}`,
+            timed ? undefined : { tasks: taskContext.tasks, previous },
           );
           // Pausing, locking or clearing data during the request discards its result.
           if (token !== generation || !settings.summarize) return;
+          const taskId = timed || result.taskId;
+          const entry = {
+            at,
+            app: appName,
+            summary: result.summary,
+            category: result.category,
+            ...(taskId ? { taskId, linkSource: timed ? 'timer' : 'auto' } : {}),
+            linkTried: true,
+          };
           await withFile(() =>
-            appendFile(
-              summaryFile(),
-              JSON.stringify({ at, app: appName, ...result }) + '\n',
-              { mode: 0o600 },
-            ),
+            appendFile(summaryFile(), JSON.stringify(entry) + '\n', { mode: 0o600 }),
           );
+          previous = { summary: result.summary, taskId };
           await unlink(file);
           lastSummaryAt = at;
           summaryError = false;
@@ -255,7 +306,18 @@ export const createScreenshotRecorder = (
                     app: value.app,
                     summary: value.summary,
                     category: value.category,
-                    ...(typeof value.taskId === 'string' ? { taskId: value.taskId } : {}),
+                    ...(typeof value.taskId === 'string'
+                      ? {
+                          taskId: value.taskId,
+                          // Links saved before sources existed could only be made by hand.
+                          linkSource: ['timer', 'auto', 'manual'].includes(
+                            value.linkSource,
+                          )
+                            ? value.linkSource
+                            : 'manual',
+                        }
+                      : {}),
+                    ...(value.linkTried === true ? { linkTried: true } : {}),
                     ...(value.edited === true ? { edited: true } : {}),
                   },
                 ]
@@ -285,8 +347,41 @@ export const createScreenshotRecorder = (
         summary: (change.summary as string).trim(),
         category: change.category,
         taskId: change.taskId,
+        // Saving from the editor confirms the link, so later batches leave it alone.
+        linkSource: change.taskId ? 'manual' : undefined,
         edited: true,
       }));
+    },
+    setTaskContext: (input) => {
+      taskContext = screenshotTaskContext(input);
+    },
+    linkSummaries: async (input) => {
+      if (
+        !Array.isArray(input) ||
+        input.length > 1000 ||
+        !input.every(
+          (link) =>
+            !!link &&
+            validAt(link.at) &&
+            (link.taskId === null ||
+              (typeof link.taskId === 'string' && TASK_ID.test(link.taskId))),
+        )
+      )
+        throw new Error('SUMMARY_CHANGE');
+      // Only fills records that are still unlinked; an existing link is never replaced.
+      return rewriteMany(
+        new Map(
+          (input as { at: number; taskId: string | null }[]).map(({ at, taskId }) => [
+            at,
+            (value) =>
+              typeof value.taskId === 'string'
+                ? value
+                : taskId
+                  ? { ...value, taskId, linkSource: 'auto', linkTried: true }
+                  : { ...value, linkTried: true },
+          ]),
+        ),
+      );
     },
     deleteSummary: async (at) => {
       if (!validAt(at)) throw new Error('SUMMARY_CHANGE');

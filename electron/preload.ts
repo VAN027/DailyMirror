@@ -80,6 +80,13 @@ const ea: ElectronAPI = {
       }) as Promise<void>,
     deleteSummary: (at) =>
       _invoke(IPC.ACTIVITY_RECORDING, { type: 'summary-delete', at }) as Promise<void>,
+    setTaskContext: (context) =>
+      _invoke(IPC.ACTIVITY_RECORDING, { type: 'task-context', context }) as Promise<void>,
+    linkSummaries: (links) =>
+      _invoke(IPC.ACTIVITY_RECORDING, {
+        type: 'summary-links',
+        links,
+      }) as Promise<number>,
     getAppNames: (apps) =>
       _invoke(IPC.ACTIVITY_RECORDING, { type: 'names', apps }) as Promise<
         Record<string, string>

@@ -52,6 +52,7 @@ const {
   screenshotSettings,
   canCapture,
   createScreenshotRecorder,
+  screenshotTaskContext,
 } = require('./activitywatch/screenshots.ts');
 Module._load = original;
 test.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -194,7 +195,15 @@ test('summaries can be corrected and deleted without touching other lines', asyn
   await recorder.updateSummary(1, { summary: ' 新 ', category: '沟通', taskId: 't-1' });
   await recorder.deleteSummary(2);
   assert.deepEqual(recorder.summaries(0, Infinity), [
-    { at: 1, app: 'a.exe', summary: '新', category: '沟通', taskId: 't-1', edited: true },
+    {
+      at: 1,
+      app: 'a.exe',
+      summary: '新',
+      category: '沟通',
+      taskId: 't-1',
+      linkSource: 'manual',
+      edited: true,
+    },
   ]);
   assert.ok(fs.readFileSync(file, 'utf8').includes('not json'));
   await recorder.updateSummary(1, { summary: '新', category: '沟通', taskId: null });
@@ -206,4 +215,97 @@ test('summaries can be corrected and deleted without touching other lines', asyn
     { summary: 'x', category: '编码', taskId: '../x' },
   ])
     await assert.rejects(recorder.updateSummary(1, change), /SUMMARY_CHANGE/);
+});
+test('captures link to the timed task, else to the AI pick; batches only fill gaps', async () => {
+  assert.throws(() => screenshotTaskContext({ currentTaskId: '../x', tasks: [] }));
+  assert.throws(() =>
+    screenshotTaskContext({
+      currentTaskId: null,
+      tasks: Array.from({ length: 51 }, (_, i) => ({
+        id: `t${i}`,
+        title: 'x',
+        project: '',
+      })),
+    }),
+  );
+  const set = global.setTimeout,
+    clear = global.clearTimeout;
+  let tick;
+  global.setTimeout = (handler) => {
+    tick = handler;
+    return 1;
+  };
+  global.clearTimeout = () => undefined;
+  const root = fs.mkdtempSync(path.join(directory, 'link-'));
+  const seen = [];
+  try {
+    const recorder = createScreenshotRecorder(
+      () => root,
+      state,
+      async (jpeg, app, model, id, context) => {
+        seen.push(context);
+        return {
+          summary: '写规格',
+          category: '文档',
+          taskId: context ? 'ai-task' : undefined,
+        };
+      },
+    );
+    recorder.save({
+      enabled: true,
+      intervalSeconds: 30,
+      displayId: '1',
+      summarize: true,
+      model: '',
+    });
+    const tasks = [{ id: 'ai-task', title: '写规格', project: '智能维修' }];
+    const next = async (count) => {
+      tick();
+      for (let i = 0; i < 100 && recorder.summaries(0, Infinity).length < count; i++)
+        await new Promise((resolve) => set(resolve, 10));
+    };
+    recorder.setTaskContext({ currentTaskId: 'timed', tasks });
+    await next(1);
+    recorder.setTaskContext({ currentTaskId: null, tasks });
+    await next(2);
+    const [timed, auto] = recorder.summaries(0, Infinity);
+    assert.equal(seen[0], undefined);
+    assert.deepEqual(seen[1], {
+      tasks,
+      previous: { summary: '写规格', taskId: 'timed' },
+    });
+    assert.deepEqual(
+      [timed.taskId, timed.linkSource, timed.linkTried],
+      ['timed', 'timer', true],
+    );
+    assert.deepEqual([auto.taskId, auto.linkSource], ['ai-task', 'auto']);
+    const file = path.join(root, 'screenshot-summaries.jsonl');
+    fs.appendFileSync(
+      file,
+      [5, 6]
+        .map((at) =>
+          JSON.stringify({ at, app: 'a.exe', summary: '旧', category: '文档' }),
+        )
+        .join('\n') + '\n',
+    );
+    assert.equal(
+      await recorder.linkSummaries([
+        { at: timed.at, taskId: 'other' },
+        { at: 5, taskId: 'other' },
+        { at: 6, taskId: null },
+      ]),
+      2,
+    );
+    const byAt = new Map(recorder.summaries(0, Infinity).map((item) => [item.at, item]));
+    assert.equal(byAt.get(timed.at).taskId, 'timed');
+    assert.deepEqual([byAt.get(5).taskId, byAt.get(5).linkSource], ['other', 'auto']);
+    assert.deepEqual([byAt.get(6).taskId, byAt.get(6).linkTried], [undefined, true]);
+    await assert.rejects(
+      recorder.linkSummaries([{ at: 5, taskId: '../x' }]),
+      /SUMMARY_CHANGE/,
+    );
+  } finally {
+    global.setTimeout = set;
+    global.clearTimeout = clear;
+  }
 });
