@@ -85,12 +85,23 @@ export class ActivitySettingsComponent implements OnInit {
     );
     this.captureModel = this.recorder.state()?.screenshots?.model ?? '';
     this.captureInterval = this.recorder.state()?.screenshots?.intervalSeconds ?? 300;
-    this.captureDisplay =
-      this.recorder.state()?.screenshots?.displayId ||
-      this.recorder.state()?.displays?.[0]?.id ||
-      '';
+    // The recorder may have re-matched the display under a new id; show the one in use.
+    const displays = this.recorder.state()?.displays || [];
+    const saved = this.recorder.state()?.screenshots?.displayId;
+    this.captureDisplay = displays.some((display) => display.id === saved)
+      ? saved!
+      : displays[0]?.id || '';
     // The values arrive after the first render; redraw so the toggles show them.
     this._cd.markForCheck();
+  }
+  captureError(code?: string): string {
+    return (
+      {
+        SCREENSHOT_DISPLAY: T.DM.CAPTURE.ERROR_DISPLAY,
+        SCREENSHOT_DISK: T.DM.CAPTURE.ERROR_DISK,
+        SCREENSHOT_PATH: T.DM.CAPTURE.ERROR_PATH,
+      }[code || ''] || T.DM.CAPTURE.ERROR
+    );
   }
   statusKey(status: string): string {
     const keys: Record<string, string> = {

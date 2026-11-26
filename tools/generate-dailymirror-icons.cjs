@@ -24,10 +24,23 @@ const writePng = async (source, target, size) => {
 };
 
 async function run() {
-  // Give the Windows installer native small icons instead of relying on its scaling.
+  // Fit the visible artwork to the icon canvas without including faint alpha noise.
   execFileSync('python', [
     '-c',
-    'from PIL import Image; import sys; Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2], format="ICO", sizes=[(n,n) for n in (16,20,24,28,30,32,36,40,48,56,60,64,72,80,96,128,256)])',
+    `
+from PIL import Image
+import sys
+
+image = Image.open(sys.argv[1]).convert('RGBA')
+bounds = image.getchannel('A').point(lambda alpha: 255 if alpha >= 16 else 0).getbbox()
+if not bounds:
+    raise ValueError('Windows icon has no visible artwork')
+artwork = image.crop(bounds)
+canvas_size = max(artwork.size)
+artwork = artwork.resize((canvas_size, canvas_size), Image.Resampling.LANCZOS)
+sizes = [16, 20, 24, 28, 30, 32, 36, 40, 48, 56, 60, 64, 72, 80, 96, 128, 256]
+artwork.save(sys.argv[2], format='ICO', sizes=[(n, n) for n in sizes])
+`,
     desktopIcon,
     path.join(root, 'build/dailymirror.ico'),
   ]);

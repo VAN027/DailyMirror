@@ -12,6 +12,7 @@ require('ts-node').register({
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-capture-test-'));
 const listeners = new Map();
 let captures = 0;
+let idle = 'active';
 const original = Module._load;
 Module._load = function (name, parent, ...rest) {
   if (name === 'electron')
@@ -19,7 +20,7 @@ Module._load = function (name, parent, ...rest) {
       app: { getPath: () => directory, on: () => undefined },
       powerMonitor: {
         on: (event, handler) => listeners.set(event, handler),
-        getSystemIdleState: () => 'active',
+        getSystemIdleState: () => idle,
       },
       screen: {
         getAllDisplays: () => [
@@ -52,6 +53,7 @@ const {
   screenshotSettings,
   canCapture,
   createScreenshotRecorder,
+  pickDisplay,
   screenshotTaskContext,
 } = require('./activitywatch/screenshots.ts');
 Module._load = original;
@@ -104,9 +106,11 @@ test('defaults off and captures only an explicitly enabled display; lock stops c
     assert.equal(fs.readdirSync(path.join(directory, 'screenshots')).length, 1);
     const count = captures;
     listeners.get('lock-screen')();
+    idle = 'locked';
     tick();
     await new Promise((resolve) => set(resolve, 20));
     assert.equal(captures, count);
+    idle = 'active';
     recorder.save({ enabled: false, intervalSeconds: 30, displayId: '1' });
     assert.equal(
       JSON.parse(fs.readFileSync(path.join(directory, 'screenshot-recording.json')))
@@ -304,6 +308,69 @@ test('captures link to the timed task, else to the AI pick; batches only fill ga
       recorder.linkSummaries([{ at: 5, taskId: '../x' }]),
       /SUMMARY_CHANGE/,
     );
+  } finally {
+    global.setTimeout = set;
+    global.clearTimeout = clear;
+  }
+});
+test('a renumbered display is found again by label and size, else the primary is used', () => {
+  const a = {
+    id: 11,
+    label: 'DELL U2723QE',
+    size: { width: 2560, height: 1440 },
+    scaleFactor: 1,
+  };
+  const b = {
+    id: 12,
+    label: 'Built-in',
+    size: { width: 1920, height: 1080 },
+    scaleFactor: 1.25,
+  };
+  const saved = {
+    displayId: '99',
+    displayLabel: 'DELL U2723QE',
+    displaySize: '2560x1440@1',
+  };
+  assert.deepEqual(pickDisplay([a, b], 12, saved), { display: a, fallback: false });
+  assert.deepEqual(pickDisplay([a, b], 12, { ...saved, displayId: '12' }), {
+    display: b,
+    fallback: false,
+  });
+  assert.deepEqual(pickDisplay([b], 12, saved), { display: b, fallback: true });
+  assert.deepEqual(
+    pickDisplay([a, b], 12, { displayId: '99', displayLabel: '', displaySize: '' }),
+    {
+      display: b,
+      fallback: true,
+    },
+  );
+  assert.equal(pickDisplay([], undefined, saved), undefined);
+  assert.equal(
+    screenshotSettings({ enabled: false, intervalSeconds: 300, displayId: '' })
+      .displayLabel,
+    '',
+  );
+});
+test('a missed unlock event does not stop capture once the OS reports unlocked', async () => {
+  const set = global.setTimeout,
+    clear = global.clearTimeout;
+  let tick;
+  global.setTimeout = (handler) => {
+    tick = handler;
+    return 1;
+  };
+  global.clearTimeout = () => undefined;
+  const root = fs.mkdtempSync(path.join(directory, 'unlock-'));
+  try {
+    const recorder = createScreenshotRecorder(() => root, state);
+    recorder.init();
+    recorder.save({ enabled: true, intervalSeconds: 30, displayId: '1' });
+    listeners.get('lock-screen')();
+    const before = captures;
+    tick();
+    for (let i = 0; i < 100 && captures === before; i++)
+      await new Promise((resolve) => set(resolve, 10));
+    assert.equal(captures, before + 1);
   } finally {
     global.setTimeout = set;
     global.clearTimeout = clear;

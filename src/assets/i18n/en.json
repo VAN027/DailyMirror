@@ -3906,7 +3906,11 @@
       "LAST_SUMMARY": "Last summary:",
       "SUMMARY_ERROR": "Screenshot summary failed; the screenshot was kept. Check that AI is enabled, the model accepts images, and the network is available.",
       "SUMMARY_SOURCE": "Screenshot summaries (AI-generated, may be inaccurate):",
-      "SEARCH_ALIASES": "auto screenshot screen capture screenshot summary"
+      "SEARCH_ALIASES": "auto screenshot screen capture screenshot summary",
+      "ERROR_DISPLAY": "No display is available to capture. Check the connection and choose a display above.",
+      "ERROR_DISK": "Less than 100 MB is free on the screenshot folder disk; capturing is paused.",
+      "ERROR_PATH": "The screenshot folder cannot be used (it may be a link or not writable).",
+      "FALLBACK_DISPLAY": "The chosen display is not available, so the primary display is captured; it switches back once reconnected."
     }
   }
 }

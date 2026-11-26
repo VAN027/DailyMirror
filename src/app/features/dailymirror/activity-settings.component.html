@@ -112,7 +112,11 @@
               }}
             </p>
             @if (state.screenshots?.error) {
-              <p role="alert">{{ T.DM.CAPTURE.ERROR | translate }}</p>
+              <p role="alert">
+                {{ captureError(state.screenshots?.errorCode) | translate }}
+              </p>
+            } @else if (state.screenshots?.fallbackDisplay) {
+              <p>{{ T.DM.CAPTURE.FALLBACK_DISPLAY | translate }}</p>
             }
             @if (state.screenshots?.summarize) {
               <p>

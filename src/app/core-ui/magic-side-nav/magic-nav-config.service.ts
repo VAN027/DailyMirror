@@ -60,10 +60,11 @@ export class MagicNavConfigService {
   private readonly _router = inject(Router);
 
   // Simple state signals
+  // DailyMirror: groups start collapsed on first launch; a saved choice still wins.
   private readonly _isProjectsExpanded = signal(
-    lsGetBoolean(LS.IS_PROJECT_LIST_EXPANDED, true),
+    lsGetBoolean(LS.IS_PROJECT_LIST_EXPANDED, false),
   );
-  private readonly _isTagsExpanded = signal(lsGetBoolean(LS.IS_TAG_LIST_EXPANDED, true));
+  private readonly _isTagsExpanded = signal(lsGetBoolean(LS.IS_TAG_LIST_EXPANDED, false));
 
   // Data signals
   private readonly _mainWorkContext = toSignal(

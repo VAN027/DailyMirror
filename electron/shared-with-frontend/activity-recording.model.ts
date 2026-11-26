@@ -19,6 +19,10 @@ export interface ActivityRecordingState extends ActivityRecordingSettings {
     path: string;
     lastSavedAt?: number;
     error: boolean;
+    /** SCREENSHOT_DISPLAY, SCREENSHOT_CAPTURE, SCREENSHOT_DISK or SCREENSHOT_PATH. */
+    errorCode?: string;
+    /** The chosen display was not found, so the primary display is captured instead. */
+    fallbackDisplay?: boolean;
     lastSummaryAt?: number;
     summaryError?: boolean;
   };

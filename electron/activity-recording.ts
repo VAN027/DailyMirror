@@ -133,7 +133,9 @@ export const activityState = (): ActivityRecordingState => {
     screenshots: screenshots.get(),
     displays: screen.getAllDisplays().map((display, index) => ({
       id: String(display.id),
-      label: display.label || `Display ${index + 1}`,
+      label: `${display.label || `Display ${index + 1}`} · ${display.size.width}×${display.size.height}${
+        display.id === screen.getPrimaryDisplay().id ? ' · 主' : ''
+      }`,
     })),
     status:
       phase === 'error' || phase === 'starting'

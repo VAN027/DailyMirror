@@ -14,13 +14,49 @@ interface Settings {
   enabled: boolean;
   intervalSeconds: number;
   displayId: string;
+  /** Label and size of the chosen display, to find it again after its id changes. */
+  displayLabel: string;
+  displaySize: string;
   summarize: boolean;
   model: string;
 }
+interface DisplayInfo {
+  id: number;
+  label?: string;
+  size: { width: number; height: number };
+  scaleFactor: number;
+}
+const sizeOf = (display: DisplayInfo): string =>
+  `${display.size.width}x${display.size.height}@${display.scaleFactor}`;
+/**
+ * Windows renumbers displays after a reboot, sleep or replugging a monitor, so the saved id
+ * alone goes stale. Falls back to the same label and size, then to the primary display.
+ */
+export const pickDisplay = (
+  displays: DisplayInfo[],
+  primaryId: number | undefined,
+  saved: Pick<Settings, 'displayId' | 'displayLabel' | 'displaySize'>,
+): { display: DisplayInfo; fallback: boolean } | undefined => {
+  const byId = displays.find((item) => String(item.id) === saved.displayId);
+  if (byId) return { display: byId, fallback: false };
+  const same = displays.filter(
+    (item) =>
+      !!saved.displayLabel &&
+      (item.label || '') === saved.displayLabel &&
+      sizeOf(item) === saved.displaySize,
+  );
+  if (same.length === 1) return { display: same[0], fallback: false };
+  const primary =
+    displays.find((item) => item.id === primaryId) ||
+    (displays.length ? displays[0] : undefined);
+  return primary && { display: primary, fallback: true };
+};
 const defaults: Settings = {
   enabled: false,
   intervalSeconds: 300,
   displayId: '',
+  displayLabel: '',
+  displaySize: '',
   summarize: false,
   model: '',
 };
@@ -72,6 +108,11 @@ export const screenshotSettings = (input: unknown): Settings => {
     value.intervalSeconds! > 3600 ||
     typeof value.displayId !== 'string' ||
     !/^[\w-]{0,100}$/.test(value.displayId) ||
+    // Settings saved before display matching existed have neither field.
+    (value.displayLabel !== undefined &&
+      (typeof value.displayLabel !== 'string' || value.displayLabel.length > 200)) ||
+    (value.displaySize !== undefined &&
+      (typeof value.displaySize !== 'string' || value.displaySize.length > 50)) ||
     // Settings saved before summaries existed have neither field.
     (value.summarize !== undefined && typeof value.summarize !== 'boolean') ||
     (value.model !== undefined &&
@@ -84,6 +125,8 @@ export const screenshotSettings = (input: unknown): Settings => {
     enabled: value.enabled,
     intervalSeconds: value.intervalSeconds!,
     displayId: value.displayId,
+    displayLabel: value.displayLabel ?? '',
+    displaySize: value.displaySize ?? '',
     summarize: value.summarize ?? false,
     model: (value.model ?? '').trim(),
   };
@@ -123,6 +166,9 @@ export const createScreenshotRecorder = (
   let error = false;
   let lastSummaryAt: number | undefined;
   let summaryError = false;
+  /** Why the latest capture failed or was skipped; cleared after a saved screenshot. */
+  let errorCode: string | undefined;
+  let fallbackDisplay = false;
   let taskContext: ScreenshotTaskContext = { currentTaskId: null, tasks: [] };
   let previous: { summary: string; taskId?: string } | undefined;
   const config = (): string => join(app.getPath('userData'), 'screenshot-recording.json');
@@ -179,18 +225,29 @@ export const createScreenshotRecorder = (
     const token = generation;
     const initial = state();
     try {
-      if (
-        busy ||
-        locked ||
-        !canCapture(initial, Date.now()) ||
-        powerMonitor.getSystemIdleState(300) === 'locked'
-      )
-        return;
+      if (busy) return;
+      // Ask the OS each time: a missed unlock event must not stop capture for good.
+      const lockedNow = powerMonitor.getSystemIdleState(300) === 'locked';
+      if (locked && !lockedNow) locked = false;
+      if (locked || lockedNow || !canCapture(initial, Date.now())) return;
       busy = true;
-      const display = screen
-        .getAllDisplays()
-        .find((item) => String(item.id) === settings.displayId);
-      if (!display) throw new Error('SCREENSHOT_DISPLAY');
+      const picked = pickDisplay(
+        screen.getAllDisplays(),
+        screen.getPrimaryDisplay?.()?.id,
+        settings,
+      );
+      if (!picked) throw new Error('SCREENSHOT_DISPLAY');
+      const display = picked.display;
+      fallbackDisplay = picked.fallback;
+      if (!picked.fallback && String(display.id) !== settings.displayId) {
+        // Same monitor under a new id: remember it so the choice survives the next reboot.
+        settings = { ...settings, displayId: String(display.id) };
+        try {
+          writeSecretFile(config(), JSON.stringify(settings), 'screenshot settings');
+        } catch {
+          /* Capture still works this session; the match is redone next time. */
+        }
+      }
       const sources = await desktopCapturer.getSources({
         types: ['screen'],
         thumbnailSize: {
@@ -198,7 +255,9 @@ export const createScreenshotRecorder = (
           height: Math.min(1920, Math.round(display.size.height * display.scaleFactor)),
         },
       });
-      const source = sources.find((item) => item.display_id === settings.displayId);
+      const source =
+        sources.find((item) => item.display_id === String(display.id)) ||
+        (sources.length === 1 ? sources[0] : undefined);
       if (!source || source.thumbnail.isEmpty()) throw new Error('SCREENSHOT_CAPTURE');
       if (
         token !== generation ||
@@ -230,6 +289,7 @@ export const createScreenshotRecorder = (
       await writeFile(file, source.thumbnail.toJPEG(85), { flag: 'wx' });
       lastSavedAt = at;
       error = false;
+      errorCode = undefined;
       if (settings.summarize && summarize) {
         const appName = initial.sample!.app;
         const width = Math.min(1280, source.thumbnail.getSize().width);
@@ -266,8 +326,12 @@ export const createScreenshotRecorder = (
           summaryError = true;
         }
       }
-    } catch {
+    } catch (failure) {
       error = true;
+      errorCode =
+        failure instanceof Error && failure.message.startsWith('SCREENSHOT_')
+          ? failure.message
+          : 'SCREENSHOT_CAPTURE';
     } finally {
       busy = false;
       if (token === generation) schedule();
@@ -283,6 +347,8 @@ export const createScreenshotRecorder = (
       path: folder(),
       lastSavedAt,
       error,
+      errorCode,
+      fallbackDisplay,
       lastSummaryAt,
       summaryError,
     }),
@@ -388,12 +454,16 @@ export const createScreenshotRecorder = (
       await rewrite(at, () => null);
     },
     save: (input) => {
-      const next = screenshotSettings(input);
-      if (
-        next.enabled &&
-        !screen.getAllDisplays().some((display) => String(display.id) === next.displayId)
-      )
-        throw new Error('SCREENSHOT_DISPLAY');
+      const parsed = screenshotSettings(input);
+      const chosen = screen
+        .getAllDisplays()
+        .find((display) => String(display.id) === parsed.displayId);
+      if (parsed.enabled && !chosen) throw new Error('SCREENSHOT_DISPLAY');
+      const next = chosen
+        ? { ...parsed, displayLabel: chosen.label || '', displaySize: sizeOf(chosen) }
+        : parsed;
+      errorCode = undefined;
+      fallbackDisplay = false;
       writeSecretFile(config(), JSON.stringify(next), 'screenshot settings');
       settings = next;
       error = false;

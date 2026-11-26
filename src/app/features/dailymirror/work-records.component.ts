@@ -30,6 +30,7 @@ import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.c
 import { MsToStringPipe } from '../../ui/duration/ms-to-string.pipe';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { T } from '../../t.const';
+import { Task } from '../tasks/task.model';
 import { TaskService } from '../tasks/task.service';
 import { ProjectService } from '../project/project.service';
 import {
@@ -203,6 +204,9 @@ const COLORS: Record<string, string> = {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .group-start {
+        border-top: 1px solid var(--divider-color);
       }
       .task-search {
         position: sticky;
@@ -464,10 +468,13 @@ const COLORS: Record<string, string> = {
                       <mat-option [value]="null">{{
                         T.DM.ACTIVITY.NO_TASK | translate
                       }}</mat-option>
-                      @for (task of linkableShown(); track task.id) {
+                      @for (task of linkableShown(); track task.id; let i = $index) {
                         <mat-option
                           [value]="task.id"
                           [title]="task.title"
+                          [class.group-start]="
+                            i > 0 && task.projectId !== linkableShown()[i - 1].projectId
+                          "
                         >
                           <span class="task-option">
                             <span class="task-name">{{ task.title }}</span>
@@ -606,16 +613,16 @@ export class WorkRecordsComponent {
   readonly emptyState = computed(() => {
     const state = this.recorder.state();
     if (!state?.enabled || state.paused) return 'off';
-    if (!state.screenshots?.enabled) return 'capture-off';
-    if (!state.screenshots.summarize) return 'summarize-off';
+    if (!state.screenshots?.enabled) return 'captureOff';
+    if (!state.screenshots.summarize) return 'summarizeOff';
     return 'waiting';
   });
   readonly emptyText = computed(
     () =>
       ({
         off: T.DM.RECORDS.EMPTY_OFF,
-        'capture-off': T.DM.RECORDS.EMPTY,
-        'summarize-off': T.DM.RECORDS.EMPTY_NO_SUMMARIZE,
+        captureOff: T.DM.RECORDS.EMPTY,
+        summarizeOff: T.DM.RECORDS.EMPTY_NO_SUMMARIZE,
         waiting: T.DM.RECORDS.EMPTY,
       })[this.emptyState()],
   );
@@ -698,11 +705,23 @@ export class WorkRecordsComponent {
     }
     return result;
   });
+  /** Grouped by project in sidebar order, inbox last; recently timed first within a project. */
   readonly linkable = computed(() => {
     const current = this.summaries().find((item) => item.at === this.editingAt())?.taskId;
-    return this.tasks().filter(
-      (task) => (!task.isDone && !task.subTaskIds.length) || task.id === current,
+    const rank = new Map(
+      this._projects.listInTreeOrderForUI().map((project, index) => [project.id, index]),
     );
+    const order = (task: Task): number =>
+      task.projectId === 'INBOX_PROJECT'
+        ? Infinity
+        : (rank.get(task.projectId || '') ?? rank.size);
+    const lastDay = (task: Task): string =>
+      Object.keys(task.timeSpentOnDay || {})
+        .sort()
+        .pop() || '';
+    return this.tasks()
+      .filter((task) => (!task.isDone && !task.subTaskIds.length) || task.id === current)
+      .sort((a, b) => order(a) - order(b) || lastDay(b).localeCompare(lastDay(a)));
   });
   // The selected task stays listed so the field keeps showing it while filtering.
   readonly linkableShown = computed(() => {
