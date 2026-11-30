@@ -13,7 +13,9 @@ export type ReportSectionSource =
   | 'pending'
   | 'carryover'
   | 'notes'
-  | 'suggestions';
+  | 'suggestions'
+  | 'focus'
+  | 'outcomes';
 export const REPORT_SECTION_SOURCES: ReportSectionSource[] = [
   'completed',
   'progress',
@@ -21,6 +23,8 @@ export const REPORT_SECTION_SOURCES: ReportSectionSource[] = [
   'carryover',
   'notes',
   'suggestions',
+  'focus',
+  'outcomes',
 ];
 export interface ReportSection {
   id: string;
@@ -71,7 +75,33 @@ const section = (
   groupByProject = false,
 ): ReportSection => ({ id, title, source, groupByProject });
 
+const observation = (kind: ReviewKind, header: string): ReportTemplate => ({
+  id: `builtin:${kind}-observe`,
+  name: R.OBSERVE,
+  kind,
+  builtin: true,
+  header,
+  sections: [
+    section('focus', R.FOCUS, 'focus'),
+    section('outcomes', R.OUTCOMES, 'outcomes'),
+    section('suggestions', R.NEXT_FOCUS, 'suggestions'),
+  ],
+  showMinutes: false,
+  format: 'text',
+  style: '',
+  updated: 0,
+});
+
+/** Templates with these sections are written from work records, not task status. */
+export const isObservationTemplate = (template: ReportTemplate): boolean =>
+  template.sections.some(
+    (entry) => entry.source === 'focus' || entry.source === 'outcomes',
+  );
+
 export const BUILTIN_REPORT_TEMPLATES: ReportTemplate[] = [
+  observation('day', R.HEADER_DAY),
+  observation('week', R.HEADER_WEEK),
+  observation('month', R.HEADER_MONTH),
   {
     id: 'builtin:day-default',
     name: R.DAY_DEFAULT,
@@ -158,11 +188,7 @@ export const BUILTIN_REPORT_TEMPLATES: ReportTemplate[] = [
 ];
 
 export const defaultReportTemplateId = (kind: ReviewKind): string =>
-  kind === 'day'
-    ? 'builtin:day-default'
-    : kind === 'week'
-      ? 'builtin:week-project'
-      : 'builtin:month-summary';
+  `builtin:${kind}-observe`;
 
 export const reportSourceLabel = (source: ReportSectionSource): string =>
   ({
@@ -172,6 +198,8 @@ export const reportSourceLabel = (source: ReportSectionSource): string =>
     carryover: R.SOURCE_CARRYOVER,
     notes: R.SOURCE_NOTES,
     suggestions: R.SOURCE_SUGGESTIONS,
+    focus: R.SOURCE_FOCUS,
+    outcomes: R.SOURCE_OUTCOMES,
   })[source];
 
 export const reportKindLabel = (kind: ReviewKind): string =>
@@ -212,6 +240,9 @@ export const reportLines = (
       return fromItems(context.draft[source]);
     case 'carryover':
       return fromItems([...context.draft.progress, ...context.draft.pending]);
+    case 'focus':
+    case 'outcomes':
+      return fromItems(context.draft[source] || []);
     case 'notes':
       return context.notes.map((note) => ({
         text: note.text,
@@ -220,9 +251,15 @@ export const reportLines = (
         day: note.day,
       }));
     case 'suggestions':
-      return reportSuggestions(context.draft)
-        .filter((item) => context.acceptedSuggestions.includes(item.text))
-        .map((item) => ({ text: item.text, minutes: 0, project: '', day: '' }));
+      return (
+        reportSuggestions(context.draft)
+          // Observation reports list their next steps as written; task reviews only accepted ones.
+          .filter(
+            (item) =>
+              !!context.draft.outcomes || context.acceptedSuggestions.includes(item.text),
+          )
+          .map((item) => ({ text: item.text, minutes: 0, project: '', day: '' }))
+      );
   }
 };
 

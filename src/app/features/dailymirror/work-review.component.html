@@ -91,14 +91,32 @@
       }
       @if (facts(); as fact) {
         <p class="review-facts muted">
-          <span>{{ R.FACT_COMPLETED | translate: { count: fact.completed } }}</span>
-          <span>{{ R.FACT_PROGRESS | translate: { count: fact.progress } }}</span>
+          @if (observe()) {
+            @if (fact.segments) {
+              <span>{{
+                R.FACT_RECORDS
+                  | translate
+                    : { count: fact.segments, time: duration(fact.recordMinutes) }
+              }}</span>
+            }
+          } @else {
+            <span>{{ R.FACT_COMPLETED | translate: { count: fact.completed } }}</span>
+            <span>{{ R.FACT_PROGRESS | translate: { count: fact.progress } }}</span>
+          }
           @if (fact.minutes) {
             <span>{{ R.FACT_TIME | translate: { time: duration(fact.minutes) } }}</span>
           }
           @if (fact.notes) {
             <span>{{ R.FACT_NOTES | translate: { count: fact.notes } }}</span>
           }
+        </p>
+      }
+      @if (observe() && gapText()) {
+        <p
+          class="review-gaps muted"
+          role="status"
+        >
+          {{ R.GAPS | translate: { ranges: gapText() } }}
         </p>
       }
       @if (kind() === 'week') {
@@ -180,7 +198,11 @@
             }}</span>
           </h2>
           @if (editing() && view.editKey) {
-            @for (item of current.draft[view.editKey!]; track $index; let i = $index) {
+            @for (
+              item of current.draft[view.editKey!] || [];
+              track $index;
+              let i = $index
+            ) {
               <mat-form-field
                 ><mat-label>{{ view.section.title | translate }}</mat-label
                 ><textarea

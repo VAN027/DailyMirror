@@ -5,6 +5,8 @@ import {
   ReportContext,
   reportLines,
   validReportTemplate,
+  defaultReportTemplateId,
+  isObservationTemplate,
 } from './report-template.util';
 import { localReviewDraft } from './work-review.util';
 
@@ -99,5 +101,26 @@ describe('report templates', () => {
     expect(validReportTemplate(copy)).toBeTrue();
     expect(validReportTemplate(weekly)).toBeFalse();
     expect(validReportTemplate({ ...copy, sections: [] })).toBeFalse();
+  });
+});
+
+describe('observation templates', () => {
+  it('are the default for every period with focus, outcomes and next steps', () => {
+    for (const kind of ['day', 'week', 'month'] as const) {
+      const template = BUILTIN_REPORT_TEMPLATES.find(
+        (entry) => entry.id === defaultReportTemplateId(kind),
+      )!;
+      expect(isObservationTemplate(template)).toBeTrue();
+      expect(template.sections.map((entry) => entry.source)).toEqual([
+        'focus',
+        'outcomes',
+        'suggestions',
+      ]);
+    }
+    expect(
+      isObservationTemplate(
+        BUILTIN_REPORT_TEMPLATES.find((entry) => entry.id === 'builtin:day-default')!,
+      ),
+    ).toBeFalse();
   });
 });

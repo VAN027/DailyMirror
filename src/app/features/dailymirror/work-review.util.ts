@@ -131,30 +131,87 @@ export const reviewNoteSource = (note: ReviewNote): WorkReviewSource => ({
   minutes: 0,
 });
 
-/** One source per day and category, so a day of screenshots stays a few short entries. */
+/**
+ * Work records merged into time segments: consecutive records with the same task (or, when
+ * unlinked, the same category) within 15 minutes become one line such as
+ * "14:41–15:27 [文档] 查看泳道图；核对节点". Long periods keep the longest segments.
+ */
 export const reviewActivitySources = (
   summaries: ScreenshotSummary[],
   start: string,
   end: string,
   offset: number,
+  options: {
+    intervalMs?: number;
+    tasks?: Map<string, { title: string; project: string }>;
+    maxSegments?: number;
+  } = {},
 ): WorkReviewSource[] => {
-  const groups = new Map<string, { day: string; category: string; texts: Set<string> }>();
-  for (const item of summaries) {
+  const interval = options.intervalMs ?? 300000;
+  const time = (at: number): string => new Date(at).toTimeString().slice(0, 5);
+  const segments: {
+    day: string;
+    key: string;
+    category: string;
+    taskId?: string;
+    from: number;
+    to: number;
+    texts: string[];
+  }[] = [];
+  for (const item of [...summaries].sort((a, b) => a.at - b.at)) {
     if (item.summary === UNCLEAR_SUMMARY) continue;
     const day = getDbDateStr(new Date(item.at - offset));
     if (day < start || day > end) continue;
-    const key = `${day}:${item.category}`;
-    const group = groups.get(key) || { day, category: item.category, texts: new Set() };
-    group.texts.add(item.summary);
-    groups.set(key, group);
+    const key = item.taskId ? `task:${item.taskId}` : `cat:${item.category}`;
+    const last = segments[segments.length - 1];
+    if (last && last.day === day && last.key === key && item.at - last.to <= 15 * 60000) {
+      last.to = item.at;
+      if (!last.texts.includes(item.summary)) last.texts.push(item.summary);
+    } else
+      segments.push({
+        day,
+        key,
+        category: item.category,
+        taskId: item.taskId,
+        from: item.at,
+        to: item.at,
+        texts: [item.summary],
+      });
   }
-  return [...groups.entries()].map(([key, group]) => ({
-    id: `activity:${key}`,
-    day: group.day,
-    kind: 'activity' as const,
-    // shortcut: keeps the first 1500 characters; a very busy category loses its latest entries.
-    text: `${group.category}：${[...group.texts].join('；')}`.slice(0, 1500),
-    project: '',
-    minutes: 0,
-  }));
+  const minutes = (segment: (typeof segments)[number]): number =>
+    Math.max(1, Math.round((segment.to - segment.from + interval) / 60000));
+  // shortcut: keeps the longest segments when a long period exceeds the request size.
+  const limit = options.maxSegments ?? 300;
+  const kept = new Set(
+    segments.length > limit
+      ? [...segments].sort((a, b) => minutes(b) - minutes(a)).slice(0, limit)
+      : segments,
+  );
+  return segments
+    .filter((segment) => kept.has(segment))
+    .map((segment) => {
+      const task = segment.taskId ? options.tasks?.get(segment.taskId) : undefined;
+      const text = `${time(segment.from)}–${time(segment.to + interval)} [${segment.category}] ${segment.texts.join('；')}`;
+      return {
+        id: `activity:${segment.from}`,
+        day: segment.day,
+        kind: 'activity' as const,
+        text: `${text}${task ? ` → ${task.title}` : ''}`.slice(0, 600),
+        project: task?.project || '',
+        minutes: minutes(segment),
+      };
+    });
+};
+
+/** Gaps of 30 minutes or more between records, within the recorded span. */
+export const recordGaps = (
+  summaries: ScreenshotSummary[],
+  intervalMs: number,
+): { from: number; to: number }[] => {
+  const times = summaries.map((item) => item.at).sort((a, b) => a - b);
+  const gaps: { from: number; to: number }[] = [];
+  for (let index = 1; index < times.length; index++)
+    if (times[index] - times[index - 1] - intervalMs >= 30 * 60000)
+      gaps.push({ from: times[index - 1] + intervalMs, to: times[index] });
+  return gaps;
 };

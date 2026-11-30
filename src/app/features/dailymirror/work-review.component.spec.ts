@@ -142,6 +142,7 @@ describe('WorkReviewComponent', () => {
       'id',
       'language',
       'maxSuggestions',
+      'mode',
       'sources',
       'start',
     ]);
@@ -239,6 +240,21 @@ describe('WorkReviewComponent', () => {
     await component.load();
     expect(component.review()?.key).toBe('month:2026-11-01');
     expect(component.monthDays().length).toBe(30);
-    expect(component.template().id).toBe('builtin:month-summary');
+    expect(component.template().id).toBe('builtin:month-observe');
+  });
+
+  it('defaults to the observation report and asks the AI for it', async () => {
+    const { component } = await setup();
+    expect(component.observe()).toBeTrue();
+    expect(component.review()?.draft.outcomes?.map((item) => item.text)).toEqual([
+      '提交周报',
+    ]);
+    await component.generate();
+    expect(generated.calls.mostRecent().args[0].mode).toBe('observe');
+    component.selectTemplate({
+      value: 'builtin:day-default',
+      source: {},
+    } as unknown as Parameters<WorkReviewComponent['selectTemplate']>[0]);
+    expect(component.observe()).toBeFalse();
   });
 });

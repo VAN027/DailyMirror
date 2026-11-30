@@ -42,6 +42,7 @@ import {
   ReviewKind,
   reviewNoteSource,
   reviewActivitySources,
+  recordGaps,
   reviewPeriod,
   reviewTaskSources,
   ReviewNote,
@@ -51,6 +52,7 @@ import {
 import {
   BUILTIN_REPORT_TEMPLATES,
   defaultReportTemplateId,
+  isObservationTemplate,
   groupReportLines,
   renderReport,
   ReportContext,
@@ -151,12 +153,29 @@ export class WorkReviewComponent implements OnDestroy {
   readonly status = signal('');
   readonly failed = signal(false);
   readonly confirmedDays = signal(0);
+  readonly gaps = signal<{ from: number; to: number }[]>([]);
+  readonly gapText = computed(() =>
+    this.gaps()
+      .map(
+        (gap) =>
+          `${new Date(gap.from).toTimeString().slice(0, 5)}–${new Date(gap.to).toTimeString().slice(0, 5)}`,
+      )
+      .join('、'),
+  );
+  /** Written from work records (what the time went into) instead of task status. */
+  readonly observe = computed(() => isObservationTemplate(this.template()));
   readonly title = computed(() =>
-    this.kind() === 'day'
-      ? T.DM.WORK_REVIEW.DAY_TITLE
-      : this.kind() === 'week'
-        ? T.DM.WORK_REVIEW.WEEK_TITLE
-        : T.DM.REPORT.MONTH_TITLE,
+    this.observe()
+      ? {
+          day: T.DM.REPORT.OBSERVE_DAY_TITLE,
+          week: T.DM.REPORT.OBSERVE_WEEK_TITLE,
+          month: T.DM.REPORT.OBSERVE_MONTH_TITLE,
+        }[this.kind()]
+      : this.kind() === 'day'
+        ? T.DM.WORK_REVIEW.DAY_TITLE
+        : this.kind() === 'week'
+          ? T.DM.WORK_REVIEW.WEEK_TITLE
+          : T.DM.REPORT.MONTH_TITLE,
   );
   readonly context = computed<ReportContext | null>(() => {
     const review = this.review();
@@ -186,7 +205,9 @@ export class WorkReviewComponent implements OnDestroy {
           editKey:
             section.source === 'completed' ||
             section.source === 'progress' ||
-            section.source === 'pending'
+            section.source === 'pending' ||
+            section.source === 'focus' ||
+            section.source === 'outcomes'
               ? section.source
               : null,
         };
@@ -216,6 +237,10 @@ export class WorkReviewComponent implements OnDestroy {
         .filter((source) => source.kind === 'completed' || source.kind === 'progress')
         .reduce((sum, source) => sum + source.minutes, 0),
       notes: this.notes().length,
+      segments: this.evidence().filter((source) => source.kind === 'activity').length,
+      recordMinutes: this.evidence()
+        .filter((source) => source.kind === 'activity')
+        .reduce((sum, source) => sum + source.minutes, 0),
     };
   });
   /** One line per day: a confirmed daily review, else what the task records show. */
@@ -370,8 +395,8 @@ export class WorkReviewComponent implements OnDestroy {
         kind === 'month'
           ? this._store.weeklyReviews(start, end)
           : Promise.resolve([] as SavedWorkReview[]),
-        // Weekly and monthly reports build on daily reviews; raw summaries would exceed the request size.
-        kind === 'day' && this._activity.available && start <= last
+        // Every period reads work records; long periods are trimmed to fit one request.
+        this._activity.available && start <= last
           ? this._activity
               .summaries(
                 activityPeriod(start, 1, offset).start,
@@ -381,15 +406,29 @@ export class WorkReviewComponent implements OnDestroy {
           : Promise.resolve([]),
       ]);
       if (generation !== this._generation) return;
-      const sources = reviewTaskSources(
-        tasks,
-        start,
-        last,
-        offset,
-        new Map(this.projects.list().map((project) => [project.id, project.title])),
+      const projectNames = new Map(
+        this.projects.list().map((project) => [project.id, project.title]),
       );
+      const sources = reviewTaskSources(tasks, start, last, offset, projectNames);
       sources.push(...notes.map(reviewNoteSource));
-      sources.push(...reviewActivitySources(summaries, start, last, offset));
+      const interval =
+        (this._activity.state()?.screenshots?.intervalSeconds ?? 300) * 1000;
+      sources.push(
+        ...reviewActivitySources(summaries, start, last, offset, {
+          intervalMs: interval,
+          tasks: new Map(
+            tasks.map((task) => [
+              task.id,
+              {
+                title: task.title,
+                project: projectNames.get(task.projectId || '') || '',
+              },
+            ]),
+          ),
+          maxSegments: kind === 'day' ? 250 : 150,
+        }),
+      );
+      this.gaps.set(kind === 'day' ? recordGaps(summaries, interval) : []);
       if (kind !== 'day') {
         for (const review of daily.filter((entry) => entry.confirmed)) {
           sources.push({
@@ -423,7 +462,16 @@ export class WorkReviewComponent implements OnDestroy {
           key,
           start,
           end,
-          draft: localReviewDraft(sources),
+          // Before AI 整理: work segments as they are, and completed tasks as progress.
+          draft: this.observe()
+            ? {
+                ...localReviewDraft(sources),
+                focus: sources
+                  .filter((source) => source.kind === 'activity')
+                  .map((source) => ({ text: source.text, sourceIds: [source.id] })),
+                outcomes: localReviewDraft(sources).completed,
+              }
+            : localReviewDraft(sources),
           sources,
           confirmed: false,
           updated: Date.now(),
@@ -479,6 +527,7 @@ export class WorkReviewComponent implements OnDestroy {
         sources,
         language: this._translate.currentLang || 'zh',
         maxSuggestions: 3,
+        mode: this.observe() ? 'observe' : 'tasks',
         ...(style ? { style } : {}),
       });
       if (generation !== this._generation || this._requestId !== id) return;
@@ -543,7 +592,7 @@ export class WorkReviewComponent implements OnDestroy {
     void this.persist(false);
   }
   updateItem(
-    key: 'completed' | 'progress' | 'pending',
+    key: 'completed' | 'progress' | 'pending' | 'focus' | 'outcomes',
     index: number,
     text: string,
   ): void {
@@ -554,7 +603,7 @@ export class WorkReviewComponent implements OnDestroy {
           confirmed: false,
           draft: {
             ...review.draft,
-            [key]: review.draft[key].map((item, i) =>
+            [key]: (review.draft[key] || []).map((item, i) =>
               i === index ? { ...item, text } : item,
             ),
           },
@@ -799,6 +848,12 @@ export class WorkReviewComponent implements OnDestroy {
     }
   }
   private reviewText(draft: WorkReviewDraft): string {
+    // Confirmed observation days feed weekly reports with what was actually worked on.
+    if (draft.outcomes)
+      return [
+        draft.intro,
+        ...[...(draft.focus || []), ...draft.outcomes].map((item) => `• ${item.text}`),
+      ].join('\n');
     return [
       draft.intro,
       ...this._textSections.flatMap((section) => [

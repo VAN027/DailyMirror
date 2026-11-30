@@ -22,6 +22,28 @@ const MINUTE = 60000;
  * interval on either side, cut at the midpoint to its neighbours so nothing counts twice.
  * Slices the user linked to a task by hand count fully for that task instead.
  */
+/**
+ * The span each summary stands for: half an interval on either side, cut at the midpoint
+ * to its neighbours so no moment belongs to two records. Same order as `summaries`.
+ */
+export const summarySpans = (
+  summaries: ScreenshotSummary[],
+  intervalMs: number,
+): { start: number; end: number }[] => {
+  const half = intervalMs / 2;
+  const times = summaries.map((item) => item.at).sort((a, b) => a - b);
+  return summaries.map(({ at }) => {
+    const index = times.indexOf(at);
+    return {
+      start: Math.max(at - half, index ? (times[index - 1] + at) / 2 : -Infinity),
+      end: Math.min(
+        at + half,
+        index < times.length - 1 ? (at + times[index + 1]) / 2 : Infinity,
+      ),
+    };
+  });
+};
+
 export const estimateTaskTime = (
   summaries: ScreenshotSummary[],
   matches: (string | null)[],
@@ -49,22 +71,11 @@ export const estimateTaskTime = (
     if (slice.annotation?.taskId)
       add(slice.annotation.taskId, slice.end - slice.start, slice.start, slice.end);
   const free = active.filter((slice) => !slice.annotation?.taskId);
-  const order = summaries
-    .map((summary, index) => ({ summary, task: matches[index] }))
-    .sort((a, b) => a.summary.at - b.summary.at);
-  order.forEach(({ summary, task }, index) => {
+  const spans = summarySpans(summaries, intervalMs);
+  summaries.forEach((summary, index) => {
+    const task = matches[index];
     if (!task) return;
-    const half = intervalMs / 2;
-    const start = Math.max(
-      summary.at - half,
-      index ? (order[index - 1].summary.at + summary.at) / 2 : -Infinity,
-    );
-    const end = Math.min(
-      summary.at + half,
-      index < order.length - 1
-        ? (summary.at + order[index + 1].summary.at) / 2
-        : Infinity,
-    );
+    const { start, end } = spans[index];
     let ms = 0;
     for (const slice of free)
       ms += Math.max(0, Math.min(end, slice.end) - Math.max(start, slice.start));

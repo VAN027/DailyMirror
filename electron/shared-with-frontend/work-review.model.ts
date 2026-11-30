@@ -1,7 +1,7 @@
 export interface WorkReviewSource {
   id: string;
   day: string;
-  /** activity: AI summaries of screenshots, grouped per day and category. */
+  /** activity: screenshot summaries merged into one time segment of the same work. */
   kind: 'completed' | 'progress' | 'pending' | 'note' | 'review' | 'activity';
   text: string;
   project: string;
@@ -21,6 +21,10 @@ export interface WorkReviewDraft {
   suggestion: WorkReviewItem | null;
   /** Up to three next-step suggestions; `suggestion` mirrors the first for older drafts. */
   suggestions?: WorkReviewItem[];
+  /** Observation reports: themes the time went into, each "title：what was done". */
+  focus?: WorkReviewItem[];
+  /** Observation reports: progress visible in the records. */
+  outcomes?: WorkReviewItem[];
 }
 
 export interface WorkReviewRequest {
@@ -33,6 +37,8 @@ export interface WorkReviewRequest {
   style?: string;
   /** 1–3, defaults to 1. */
   maxSuggestions?: number;
+  /** observe: what the period was spent on, built from work records rather than task status. */
+  mode?: 'tasks' | 'observe';
 }
 
 export type WorkReviewResult =

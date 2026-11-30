@@ -8,7 +8,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, formatDate } from '@angular/common';
+import { Clipboard } from '@angular/cdk/clipboard';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MatButton } from '@angular/material/button';
@@ -39,7 +40,7 @@ import {
   ActivityRangeDays,
 } from './activity-overview.util';
 import { ActivityRecordingService } from './activity-recording.service';
-import { categoryTime } from './screenshot-time.util';
+import { categoryTime, summarySpans } from './screenshot-time.util';
 
 const COLORS: Record<string, string> = {
   编码: '--color-success',
@@ -376,6 +377,14 @@ const COLORS: Record<string, string> = {
             </button>
           }
           <span class="spacer"></span>
+          <button
+            mat-button
+            type="button"
+            [disabled]="!groups().length"
+            (click)="copy()"
+          >
+            {{ T.DM.RECORDS.COPY | translate }}
+          </button>
           @if (unlinkedCount()) {
             <button
               mat-button
@@ -397,6 +406,14 @@ const COLORS: Record<string, string> = {
           </mat-form-field>
         </div>
         <p class="muted">{{ T.DM.RECORDS.HINT | translate }}</p>
+        @if (copied()) {
+          <p
+            class="muted"
+            role="status"
+          >
+            {{ copied() | translate }}
+          </p>
+        }
         @for (group of groups(); track group.day) {
           @if (days() > 1) {
             <h4 class="day">{{ group.day }} · {{ group.items.length }}</h4>
@@ -406,7 +423,17 @@ const COLORS: Record<string, string> = {
               class="rec"
               [class.focused]="isFocused(item)"
             >
-              <span class="muted">{{ item.at | date: 'HH:mm' }}</span>
+              <span
+                class="muted"
+                [title]="
+                  (span(item).start | date: 'HH:mm:ss') +
+                  ' — ' +
+                  (span(item).end | date: 'HH:mm:ss')
+                "
+                >{{ span(item).start | date: 'HH:mm' }}<br />{{
+                  span(item).end | date: 'HH:mm'
+                }}</span
+              >
               <i
                 class="dot"
                 [style.background]="color(item.category)"
@@ -631,6 +658,38 @@ export class WorkRecordsComponent {
   draftCategory = '';
   draftTask: string | null = null;
   private _interval = 300000;
+  readonly copied = signal('');
+  private readonly _clipboard = inject(Clipboard);
+  private readonly _spans = computed(() => {
+    const list = this.summaries();
+    const spans = summarySpans(list, this._interval);
+    return new Map(list.map((item, index) => [item.at, spans[index]]));
+  });
+  span(item: ScreenshotSummary): { start: number; end: number } {
+    return this._spans().get(item.at) || { start: item.at, end: item.at };
+  }
+  /** Copies what is listed now (filters and search apply), oldest first per day. */
+  copy(): void {
+    const name = (taskId?: string): string => {
+      const title = taskId && this.taskMap().get(taskId);
+      const project = this.project(taskId)?.title;
+      return title ? ` → ${title}${project ? `（${project}）` : ''}` : '';
+    };
+    const text = this.groups()
+      .map(({ day, items }) =>
+        [
+          day,
+          ...[...items].reverse().map((item) => {
+            const { start, end } = this.span(item);
+            return `${formatDate(start, 'HH:mm', 'en')}–${formatDate(end, 'HH:mm', 'en')} [${item.category}] ${item.summary}${name(item.taskId)}`;
+          }),
+        ].join('\n'),
+      )
+      .join('\n\n');
+    this.copied.set(
+      this._clipboard.copy(text) ? T.DM.RECORDS.COPIED : T.DM.WORK_REVIEW.COPY_ERROR,
+    );
+  }
   private _generation = 0;
 
   readonly filters = computed(() => [
@@ -789,6 +848,7 @@ export class WorkRecordsComponent {
     this.failed.set(false);
     this.editingAt.set(null);
     this.filter.set('');
+    this.copied.set('');
     try {
       const { start, end } = activityPeriod(
         day,

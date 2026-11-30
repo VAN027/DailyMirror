@@ -2,6 +2,7 @@ import {
   categoryTime,
   estimateTaskTime,
   missingTime,
+  summarySpans,
   taskTimeSuggestions,
 } from './screenshot-time.util';
 import { createTask } from '../tasks/task.test-helper';
@@ -90,5 +91,17 @@ describe('screenshot time estimate', () => {
     expect(missingTime(27.6 * m, 10 * m)).toBe(18 * m);
     expect(missingTime(14.4 * m, 10 * m)).toBe(0);
     expect(missingTime(5 * m, 10 * m)).toBe(0);
+  });
+
+  it('gives each record half an interval each side, cut at the neighbours', () => {
+    const spans = summarySpans(
+      [summary(20, 'c'), summary(10, 'a'), summary(12, 'b')],
+      5 * m,
+    );
+    expect(spans).toEqual([
+      { start: 17.5 * m, end: 22.5 * m },
+      { start: 7.5 * m, end: 11 * m },
+      { start: 11 * m, end: 14.5 * m },
+    ]);
   });
 });

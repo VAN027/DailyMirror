@@ -504,3 +504,33 @@ test('summary matching returns only known tasks, in input order', async () => {
     'CONFIG',
   );
 });
+test('observation reports cite real records and need no task completion', async () => {
+  configure();
+  const input = { ...reviewInput(), mode: 'observe', maxSuggestions: 2 };
+  input.sources = [
+    {
+      id: 'activity:1',
+      day: '2026-11-06',
+      kind: 'activity',
+      text: '09:00–10:00 编辑标准作业时长模板',
+      project: '智能维修',
+      minutes: 60,
+    },
+  ];
+  const draft = {
+    intro: '主要在整理模板',
+    focus: [{ text: '模板整理：编辑标准作业时长模板', sourceIds: ['activity:1'] }],
+    outcomes: [{ text: '完成模板的多轮整理', sourceIds: ['activity:1'] }],
+    suggestions: [{ text: '推动各品类提交', sourceIds: ['activity:1'] }],
+  };
+  fetcher = async () => completion(draft);
+  const result = await ai.generateWorkReview(input);
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.draft.outcomes, draft.outcomes);
+  assert.equal(result.draft.suggestion.text, '推动各品类提交');
+  assert.match(JSON.parse(requests.at(-1)[1].body).messages[0].content, /工作观察报告/);
+  fetcher = async () =>
+    completion({ ...draft, outcomes: [{ text: '编造', sourceIds: ['made-up'] }] });
+  assert.equal((await ai.generateWorkReview(input)).error, 'INVALID_RESULT');
+  assert.equal((await ai.generateWorkReview({ ...input, mode: 'x' })).error, 'CONFIG');
+});
