@@ -159,4 +159,30 @@ describe('ActivitySettingsComponent', () => {
     expect(state().dataPath).toBe('original');
     expect(component.busy()).toBeFalse();
   });
+
+  it('shows the display being captured, but keeps an unsaved choice', () => {
+    state.set({
+      ...initial,
+      displays: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+      screenshots: {
+        enabled: true,
+        intervalSeconds: 300,
+        displayId: 'gone',
+        activeDisplayId: 'b',
+        path: '',
+        error: false,
+      },
+    });
+    const sync = (): void =>
+      (component as unknown as { _syncDisplay: () => void })._syncDisplay();
+    sync();
+    expect(component.captureDisplay).toBe('b');
+    component.captureDisplay = 'a';
+    component.displayTouched = true;
+    sync();
+    expect(component.captureDisplay).toBe('a');
+  });
 });

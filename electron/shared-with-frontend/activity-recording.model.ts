@@ -23,6 +23,8 @@ export interface ActivityRecordingState extends ActivityRecordingSettings {
     errorCode?: string;
     /** The chosen display was not found, so the primary display is captured instead. */
     fallbackDisplay?: boolean;
+    /** Display id actually being captured right now. */
+    activeDisplayId?: string;
     lastSummaryAt?: number;
     summaryError?: boolean;
   };

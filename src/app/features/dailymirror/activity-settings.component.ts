@@ -72,7 +72,8 @@ export class ActivitySettingsComponent implements OnInit {
     interval(5000)
       .pipe(takeUntilDestroyed(this._destroy))
       .subscribe(() => {
-        if (!this.busy()) void this.recorder.refresh();
+        if (this.busy()) return;
+        void this.recorder.refresh().then(() => this._syncDisplay());
       });
   }
   private async load(): Promise<void> {
@@ -85,14 +86,28 @@ export class ActivitySettingsComponent implements OnInit {
     );
     this.captureModel = this.recorder.state()?.screenshots?.model ?? '';
     this.captureInterval = this.recorder.state()?.screenshots?.intervalSeconds ?? 300;
-    // The recorder may have re-matched the display under a new id; show the one in use.
-    const displays = this.recorder.state()?.displays || [];
-    const saved = this.recorder.state()?.screenshots?.displayId;
-    this.captureDisplay = displays.some((display) => display.id === saved)
-      ? saved!
-      : displays[0]?.id || '';
+    this.displayTouched = false;
+    this._syncDisplay();
     // The values arrive after the first render; redraw so the toggles show them.
     this._cd.markForCheck();
+  }
+  /** True while the user picked a display but has not saved it yet. */
+  displayTouched = false;
+  /** Shows the display the recorder actually uses, unless the user is choosing one. */
+  private _syncDisplay(): void {
+    if (this.displayTouched) return;
+    const displays = this.recorder.state()?.displays || [];
+    const shots = this.recorder.state()?.screenshots;
+    const next =
+      [shots?.activeDisplayId, shots?.displayId].find(
+        (id) => !!id && displays.some((display) => display.id === id),
+      ) ||
+      displays[0]?.id ||
+      '';
+    if (next !== this.captureDisplay) {
+      this.captureDisplay = next;
+      this._cd.markForCheck();
+    }
   }
   captureError(code?: string): string {
     return (
@@ -168,6 +183,7 @@ export class ActivitySettingsComponent implements OnInit {
         this.screenshotSummarize.value,
         this.captureModel.trim(),
       );
+      this.displayTouched = false;
     } catch {
       this.screenshotEnabled.setValue(
         this.recorder.state()?.screenshots?.enabled ?? false,

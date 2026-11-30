@@ -13,6 +13,10 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-capture-test-'));
 const listeners = new Map();
 let captures = 0;
 let idle = 'active';
+let displays = [
+  { id: 1, label: 'Main', size: { width: 800, height: 600 }, scaleFactor: 1 },
+];
+const screenListeners = new Map();
 const original = Module._load;
 Module._load = function (name, parent, ...rest) {
   if (name === 'electron')
@@ -23,9 +27,9 @@ Module._load = function (name, parent, ...rest) {
         getSystemIdleState: () => idle,
       },
       screen: {
-        getAllDisplays: () => [
-          { id: 1, size: { width: 800, height: 600 }, scaleFactor: 1 },
-        ],
+        getAllDisplays: () => displays,
+        getPrimaryDisplay: () => displays[0],
+        on: (event, handler) => screenListeners.set(event, handler),
       },
       desktopCapturer: {
         getSources: async () => {
@@ -361,18 +365,45 @@ test('a missed unlock event does not stop capture once the OS reports unlocked',
   };
   global.clearTimeout = () => undefined;
   const root = fs.mkdtempSync(path.join(directory, 'unlock-'));
+  const recorder = createScreenshotRecorder(() => root, state);
   try {
-    const recorder = createScreenshotRecorder(() => root, state);
     recorder.init();
     recorder.save({ enabled: true, intervalSeconds: 30, displayId: '1' });
     listeners.get('lock-screen')();
-    const before = captures;
     tick();
-    for (let i = 0; i < 100 && captures === before; i++)
+    for (let i = 0; i < 100 && !recorder.get().lastSavedAt; i++)
       await new Promise((resolve) => set(resolve, 10));
-    assert.equal(captures, before + 1);
+    assert.ok(recorder.get().lastSavedAt);
   } finally {
+    recorder.save({ enabled: false, intervalSeconds: 30, displayId: '1' });
     global.setTimeout = set;
     global.clearTimeout = clear;
+  }
+});
+test('a renumbered display is re-matched at startup and saved before any capture', () => {
+  const root = fs.mkdtempSync(path.join(directory, 'startup-'));
+  const file = path.join(directory, 'screenshot-recording.json');
+  const before = displays;
+  try {
+    const recorder = createScreenshotRecorder(() => root, state);
+    recorder.save({ enabled: false, intervalSeconds: 300, displayId: '1' });
+    assert.equal(JSON.parse(fs.readFileSync(file)).displayLabel, 'Main');
+    displays = [{ ...before[0], id: 7 }];
+    const restarted = createScreenshotRecorder(() => root, state);
+    restarted.init();
+    assert.equal(restarted.get().activeDisplayId, '7');
+    assert.equal(restarted.get().fallbackDisplay, false);
+    assert.equal(JSON.parse(fs.readFileSync(file)).displayId, '7');
+    displays = [
+      { id: 8, label: 'Other', size: { width: 1024, height: 768 }, scaleFactor: 1 },
+    ];
+    screenListeners.get('display-removed')();
+    assert.deepEqual(
+      [restarted.get().activeDisplayId, restarted.get().fallbackDisplay],
+      ['8', true],
+    );
+    assert.equal(JSON.parse(fs.readFileSync(file)).displayId, '7');
+  } finally {
+    displays = before;
   }
 });

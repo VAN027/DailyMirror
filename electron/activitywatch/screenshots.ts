@@ -169,6 +169,8 @@ export const createScreenshotRecorder = (
   /** Why the latest capture failed or was skipped; cleared after a saved screenshot. */
   let errorCode: string | undefined;
   let fallbackDisplay = false;
+  /** Display actually captured; differs from the saved one while falling back. */
+  let activeDisplayId: string | undefined;
   let taskContext: ScreenshotTaskContext = { currentTaskId: null, tasks: [] };
   let previous: { summary: string; taskId?: string } | undefined;
   const config = (): string => join(app.getPath('userData'), 'screenshot-recording.json');
@@ -221,6 +223,26 @@ export const createScreenshotRecorder = (
         void capture();
       }, settings.intervalSeconds * 1000);
   };
+  /** Finds the chosen display again and saves a new id for it; also run at startup. */
+  const resolveDisplay = (): DisplayInfo | undefined => {
+    const picked = pickDisplay(
+      screen.getAllDisplays(),
+      screen.getPrimaryDisplay?.()?.id,
+      settings,
+    );
+    fallbackDisplay = !!picked?.fallback;
+    if (picked && !picked.fallback && String(picked.display.id) !== settings.displayId) {
+      // Same monitor under a new id: remember it so the choice survives the next reboot.
+      settings = { ...settings, displayId: String(picked.display.id) };
+      try {
+        writeSecretFile(config(), JSON.stringify(settings), 'screenshot settings');
+      } catch {
+        /* Capture still works this session; the match is redone next time. */
+      }
+    }
+    activeDisplayId = picked && String(picked.display.id);
+    return picked?.display;
+  };
   const capture = async (): Promise<void> => {
     const token = generation;
     const initial = state();
@@ -231,23 +253,8 @@ export const createScreenshotRecorder = (
       if (locked && !lockedNow) locked = false;
       if (locked || lockedNow || !canCapture(initial, Date.now())) return;
       busy = true;
-      const picked = pickDisplay(
-        screen.getAllDisplays(),
-        screen.getPrimaryDisplay?.()?.id,
-        settings,
-      );
-      if (!picked) throw new Error('SCREENSHOT_DISPLAY');
-      const display = picked.display;
-      fallbackDisplay = picked.fallback;
-      if (!picked.fallback && String(display.id) !== settings.displayId) {
-        // Same monitor under a new id: remember it so the choice survives the next reboot.
-        settings = { ...settings, displayId: String(display.id) };
-        try {
-          writeSecretFile(config(), JSON.stringify(settings), 'screenshot settings');
-        } catch {
-          /* Capture still works this session; the match is redone next time. */
-        }
-      }
+      const display = resolveDisplay();
+      if (!display) throw new Error('SCREENSHOT_DISPLAY');
       const sources = await desktopCapturer.getSources({
         types: ['screen'],
         thumbnailSize: {
@@ -349,6 +356,7 @@ export const createScreenshotRecorder = (
       error,
       errorCode,
       fallbackDisplay,
+      activeDisplayId,
       lastSummaryAt,
       summaryError,
     }),
@@ -464,6 +472,7 @@ export const createScreenshotRecorder = (
         : parsed;
       errorCode = undefined;
       fallbackDisplay = false;
+      activeDisplayId = chosen && String(chosen.id);
       writeSecretFile(config(), JSON.stringify(next), 'screenshot settings');
       settings = next;
       error = false;
@@ -478,6 +487,10 @@ export const createScreenshotRecorder = (
         settings = { ...defaults };
         error = true;
       }
+      // Re-match right away so Settings shows the right display before the first capture.
+      if (settings.displayId || settings.displayLabel) resolveDisplay();
+      screen.on?.('display-added', () => resolveDisplay());
+      screen.on?.('display-removed', () => resolveDisplay());
       const lock = (): void => {
         locked = true;
         generation++;

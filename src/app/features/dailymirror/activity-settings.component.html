@@ -67,7 +67,10 @@
             /></mat-form-field>
             <mat-form-field
               ><mat-label>{{ T.DM.CAPTURE.DISPLAY | translate }}</mat-label
-              ><mat-select [(ngModel)]="captureDisplay">
+              ><mat-select
+                [(ngModel)]="captureDisplay"
+                (selectionChange)="displayTouched = true"
+              >
                 @for (display of state.displays || []; track display.id) {
                   <mat-option [value]="display.id">{{ display.label }}</mat-option>
                 }
