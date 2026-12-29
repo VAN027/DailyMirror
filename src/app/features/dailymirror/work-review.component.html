@@ -37,6 +37,7 @@
           >
             <mat-label>{{ R.TEMPLATE | translate }}</mat-label>
             <mat-select
+              [disabled]="busy()"
               [value]="template().id"
               (selectionChange)="selectTemplate($event)"
             >
@@ -57,6 +58,14 @@
           </button>
           <button
             mat-button
+            [disabled]="busy() || saving()"
+            (click)="preview()"
+          >
+            {{ W.PREVIEW | translate }}
+          </button>
+          <button
+            mat-flat-button
+            color="primary"
             [disabled]="busy() || saving() || !available"
             (click)="generate()"
           >
@@ -77,15 +86,7 @@
         </button>
       }
       @if (editing()) {
-        <mat-form-field
-          ><mat-label>{{ T.DM.WORK_REVIEW.INTRO | translate }}</mat-label
-          ><textarea
-            matInput
-            maxlength="2000"
-            [ngModel]="current.draft.intro"
-            (ngModelChange)="updateIntro($event)"
-          ></textarea>
-        </mat-form-field>
+        <ng-container [ngTemplateOutlet]="introEditor" />
       } @else if (current.draft.intro) {
         <p>{{ current.draft.intro }}</p>
       }
@@ -198,23 +199,10 @@
             }}</span>
           </h2>
           @if (editing() && view.editKey) {
-            @for (
-              item of current.draft[view.editKey!] || [];
-              track $index;
-              let i = $index
-            ) {
-              <mat-form-field
-                ><mat-label>{{ view.section.title | translate }}</mat-label
-                ><textarea
-                  matInput
-                  maxlength="2000"
-                  [ngModel]="item.text"
-                  (ngModelChange)="updateItem(view.editKey!, i, $event)"
-                ></textarea>
-              </mat-form-field>
-            } @empty {
-              <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
-            }
+            <ng-container
+              [ngTemplateOutlet]="sectionEditor"
+              [ngTemplateOutletContext]="{ $implicit: view }"
+            />
           } @else if (view.groups) {
             @for (group of view.groups; track group.project) {
               <h3 class="review-project">
@@ -489,3 +477,177 @@
     <p role="status">{{ status() | translate }}</p>
   }
 </section>
+
+<ng-template #introEditor>
+  @if (review(); as current) {
+    <mat-form-field
+      ><mat-label>{{ T.DM.WORK_REVIEW.INTRO | translate }}</mat-label
+      ><textarea
+        matInput
+        maxlength="2000"
+        [ngModel]="current.draft.intro"
+        (ngModelChange)="updateIntro($event)"
+      ></textarea>
+    </mat-form-field>
+  }
+</ng-template>
+<ng-template
+  #sectionEditor
+  let-view
+>
+  @for (item of view.lines; track $index; let i = $index) {
+    <mat-form-field
+      ><mat-label>{{ view.section.title | translate }}</mat-label
+      ><textarea
+        matInput
+        maxlength="2000"
+        [ngModel]="item.text"
+        (ngModelChange)="updateItem(view.editKey!, i, $event)"
+      ></textarea>
+    </mat-form-field>
+  } @empty {
+    <p class="muted">{{ T.DM.WORK_REVIEW.NO_ITEMS | translate }}</p>
+  }
+</ng-template>
+
+<ng-template #reportPanel>
+  @let current = review();
+  @let document = report();
+  @let kindName = kindLabel() | translate;
+  @if (current && document) {
+    <article class="report-panel">
+      <header>
+        <div class="report-title">
+          <h2 id="work-report-title">
+            {{ W.REPORT_TITLE | translate: { kind: kindName, range: document.range } }}
+          </h2>
+          <button
+            mat-icon-button
+            mat-dialog-close
+            [aria-label]="T.G.CLOSE | translate"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <div class="report-meta muted">
+          <strong>{{ kindName }}</strong>
+          <time>{{ current.updated | date: 'yyyy/MM/dd HH:mm:ss' }}</time>
+          <span>·</span>
+          <span>{{ W.CHARACTERS | translate: { count: document.count } }}</span>
+          <span>·</span>
+          <span>{{ template().name | translate }}</span>
+          <button
+            mat-button
+            [attr.aria-expanded]="showSources()"
+            (click)="showSources.set(!showSources()); body.scrollTop = 0"
+          >
+            <mat-icon>{{ showSources() ? 'expand_less' : 'list' }}</mat-icon>
+            {{ W.SOURCES | translate }}
+          </button>
+        </div>
+      </header>
+      <div
+        class="report-body"
+        #body
+        tabindex="0"
+      >
+        @if (showSources()) {
+          <aside>
+            <h3>{{ W.SOURCES | translate }}</h3>
+            @for (source of current.sources; track source.id) {
+              <p>
+                <strong>{{ source.day }} {{ source.project }}</strong> · {{ source.text }}
+              </p>
+            } @empty {
+              <p>{{ W.EMPTY | translate }}</p>
+            }
+          </aside>
+        }
+        @if (document.header) {
+          <h1>{{ document.header }}</h1>
+        }
+        @if (panelEditing()) {
+          <ng-container [ngTemplateOutlet]="introEditor" />
+        } @else if (current.draft.intro) {
+          <p>{{ current.draft.intro }}</p>
+        }
+        @for (view of reportSections(); track view.section.id) {
+          <section>
+            <h2>{{ view.section.title | translate }}</h2>
+            @if (panelEditing() && view.editKey) {
+              <ng-container
+                [ngTemplateOutlet]="sectionEditor"
+                [ngTemplateOutletContext]="{ $implicit: view }"
+              />
+            } @else if (view.groups) {
+              @for (group of view.groups; track group.project) {
+                <h3>
+                  {{ $index + 1 }}. {{ group.project || (R.NO_PROJECT | translate) }}
+                </h3>
+                <ng-container
+                  [ngTemplateOutlet]="bullets"
+                  [ngTemplateOutletContext]="{ $implicit: group.lines }"
+                />
+              }
+            } @else {
+              <ng-container
+                [ngTemplateOutlet]="bullets"
+                [ngTemplateOutletContext]="{ $implicit: view.lines }"
+              />
+            }
+          </section>
+        } @empty {
+          @if (!current.draft.intro && !panelEditing()) {
+            <p class="muted">{{ W.NO_CONTENT | translate }}</p>
+          }
+        }
+      </div>
+      <footer>
+        <span
+          role="status"
+          class="muted"
+          >{{ status() | translate }}</span
+        >
+        <button
+          mat-stroked-button
+          (click)="panelEditing.set(!panelEditing()); showSources.set(false)"
+        >
+          <mat-icon>{{ panelEditing() ? 'done' : 'edit' }}</mat-icon
+          >{{ (panelEditing() ? T.G.COMPLETE : T.G.EDIT) | translate }}
+        </button>
+        <button
+          mat-stroked-button
+          [disabled]="!document.text"
+          (click)="copy()"
+        >
+          <mat-icon>content_copy</mat-icon>{{ W.COPY_ALL | translate }}
+        </button>
+        <button
+          mat-stroked-button
+          [disabled]="!document.text"
+          (click)="exportReport()"
+        >
+          <mat-icon>file_download</mat-icon>{{ W.EXPORT_REPORT | translate }}
+        </button>
+      </footer>
+    </article>
+  }
+</ng-template>
+
+<ng-template
+  #bullets
+  let-lines
+>
+  <ul>
+    @for (item of lines; track $index) {
+      @let lead = reportLead(item.text);
+      <li>
+        <strong>{{ lead }}</strong
+        >{{ item.text.slice(lead.length) }}
+        @if (template().showMinutes && item.minutes) {
+          <span class="muted"> ({{ compactMinutes(item.minutes) }})</span>
+        }
+      </li>
+    }
+  </ul>
+</ng-template>

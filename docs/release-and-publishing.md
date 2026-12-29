@@ -11,6 +11,23 @@ commit and copy the relevant user changes into the GitHub Release description.
 After publishing, update the recorded release status. See the changelog's
 maintenance rules for the complete sequence and historical evidence limits.
 
+### DailyMirror GitHub releases
+
+When pushing DailyMirror to GitHub, also publish the corresponding release in
+`VAN027/DailyMirror`. Use the pushed source revision for the version tag and the
+matching notes in the Chinese changelog. Attach the builds for the platforms in
+scope and verify the public download list against the local file checksums. A
+Windows release includes both the x64 installer and the portable EXE. When a
+published release already covers the same version and revision, verify its
+attachments and upload any missing builds.
+
+**Build All & Release** runs on manual dispatch. For all desktop platforms,
+dispatch it on a `v*` tag whose commit includes the manual trigger:
+
+```bash
+gh workflow run build.yml --repo VAN027/DailyMirror --ref vX.Y.Z
+```
+
 The remaining runbook describes the inherited upstream release automation;
 DailyMirror's dedicated scripts and workflow define its current packaging path.
 
@@ -26,10 +43,10 @@ names change.
 
 Releasing has two distinct boundaries:
 
-1. **Push a `v*` tag:** builds artifacts and creates a draft GitHub release. A
-   final tag (`vX.Y.Z`, with no `-`) also uploads and submits the iOS and Mac App
-   Store builds for review with automatic release after Apple approval. Treat a
-   final tag as production-affecting even while the GitHub release remains a draft.
+1. **Prepare a `v*` tag:** manually dispatch **Build All & Release** on the tag
+   to build the desktop artifacts and create the release draft. Other workflows
+   may still run automatically when a tag is pushed. A final tag (`vX.Y.Z`, with
+   no `-`) can trigger App Store submissions where configured.
 2. **Publish the GitHub release:** triggers the release-event workflows that
    deploy the web app and publish or promote other distribution channels.
 

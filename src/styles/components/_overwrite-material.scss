@@ -192,6 +192,15 @@ body .mat-mdc-dialog-content {
   }
 }
 
+.cdk-overlay-backdrop.work-report-backdrop {
+  background: color-mix(in srgb, var(--text-color) 14%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.work-report-dialog .mat-mdc-dialog-surface {
+  border-radius: 0;
+}
+
 body .mat-mdc-dialog-surface {
   overflow: visible;
   // Enable flex layout for proper content scrolling

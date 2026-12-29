@@ -25,6 +25,11 @@ let desktop;
           status: 'ok',
           draft: {
             intro: '今日完成培训材料整理，维修案例仍在推进。',
+            focus: [],
+            outcomes: completed.map((source) => ({
+              text: source.text,
+              sourceIds: [source.id],
+            })),
             completed: completed.map((source) => ({
               text: source.text,
               sourceIds: [source.id],
@@ -75,8 +80,12 @@ let desktop;
     });
     const review = page.locator('dm-work-review');
     await expect(review).toContainText('输出显示器机芯培训课件（测试）');
-    await review.getByRole('button', { name: 'AI 整理', exact: true }).click();
+    await review.getByRole('button', { name: '生成报告', exact: true }).click();
     await page.locator('[e2e="confirmBtn"]').click();
+    const panel = page.locator('.report-panel');
+    await expect(panel).toContainText('工作日报');
+    await expect(panel).toContainText('今日完成培训材料整理，维修案例仍在推进。');
+    await panel.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(review).toContainText('今日完成培训材料整理，维修案例仍在推进。');
     await review.getByRole('button', { name: '保存回顾', exact: true }).click();
     await expect(review).toContainText('回顾已保存并确认');
@@ -104,14 +113,16 @@ let desktop;
     await expect(page.locator('dm-work-review h1')).toContainText('这一周');
     await page
       .locator('dm-work-review')
-      .getByRole('button', { name: 'AI 整理', exact: true })
+      .getByRole('button', { name: '生成报告', exact: true })
       .click();
     await page.locator('[e2e="confirmBtn"]').click();
-    await expect(page.locator('dm-work-review')).toContainText('安排30分钟筛选维修案例');
+    await expect(panel).toContainText('工作周报');
+    await expect(panel).toContainText('安排30分钟筛选维修案例');
     await page.screenshot({
       path: path.join(images, 'dailymirror-work-review-week-2026-11-07.png'),
       fullPage: true,
     });
+    await panel.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('tab', { name: '活动概览', exact: true }).click();
     await expect(page.locator('dm-activity-timeline')).toBeVisible();
     const original = page.getByRole('combobox', { name: '原有复盘', exact: true });

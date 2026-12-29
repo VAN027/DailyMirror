@@ -286,20 +286,28 @@ export const compactMinutes = (minutes: number): string => {
   return hours ? `${hours}h${rest ? `${rest}m` : ''}` : `${rest}m`;
 };
 
+export const reportHeader = (
+  template: ReportTemplate,
+  context: ReportContext,
+  translate: Translate,
+): string => {
+  const range =
+    context.start === context.end ? context.start : `${context.start} — ${context.end}`;
+  return reportLabel(template.header, translate)
+    .replace(/\{(?:date|日期)\}/g, context.start)
+    .replace(/\{(?:start|开始)\}/g, context.start)
+    .replace(/\{(?:end|结束)\}/g, context.end)
+    .replace(/\{(?:range|范围)\}/g, range)
+    .trim();
+};
+
 export const renderReport = (
   template: ReportTemplate,
   context: ReportContext,
   translate: Translate,
 ): string => {
   const markdown = template.format === 'markdown';
-  const range =
-    context.start === context.end ? context.start : `${context.start} — ${context.end}`;
-  const header = reportLabel(template.header, translate)
-    .replace(/\{(?:date|日期)\}/g, context.start)
-    .replace(/\{(?:start|开始)\}/g, context.start)
-    .replace(/\{(?:end|结束)\}/g, context.end)
-    .replace(/\{(?:range|范围)\}/g, range)
-    .trim();
+  const header = reportHeader(template, context, translate);
   const output: string[] = [];
   if (header) output.push(markdown ? `# ${header}` : header);
   if (context.draft.intro.trim()) output.push(context.draft.intro.trim());

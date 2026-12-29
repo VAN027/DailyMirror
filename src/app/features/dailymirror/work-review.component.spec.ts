@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { MatDialog } from '@angular/material/dialog';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { TranslateModule } from '@ngx-translate/core';
 import { of } from 'rxjs';
@@ -62,10 +63,6 @@ describe('WorkReviewComponent', () => {
           provide: DateService,
           useValue: { todayStr: () => '2026-11-06', getStartOfNextDayDiffMs: () => 0 },
         },
-        {
-          provide: MatDialog,
-          useValue: { open: () => ({ afterClosed: () => of(consent) }) },
-        },
         { provide: Clipboard, useValue: { copy: copied } },
         { provide: SnackService, useValue: { open: () => undefined } },
         {
@@ -99,6 +96,12 @@ describe('WorkReviewComponent', () => {
     fixture: ComponentFixture<WorkReviewComponent>;
     component: WorkReviewComponent;
   }> => {
+    spyOn(TestBed.inject(MatDialog), 'open')
+      .and.callThrough()
+      .withArgs(DialogConfirmComponent, jasmine.anything())
+      .and.returnValue({
+        afterClosed: () => of(consent),
+      } as MatDialogRef<DialogConfirmComponent>);
     const fixture = TestBed.createComponent(WorkReviewComponent);
     fixture.componentRef.setInput('day', '2026-11-06');
     fixture.detectChanges();
@@ -203,6 +206,42 @@ describe('WorkReviewComponent', () => {
     await pending;
     expect(component.review()?.start).toBe('2026-11-05');
     expect(component.review()?.draft.intro).not.toBe('stale');
+  });
+  it('opens the report on success, edits the draft and copies it without source details', async () => {
+    const { component, fixture } = await setup();
+    generated.and.resolveTo({
+      status: 'ok',
+      draft: {
+        ...localReviewDraft([]),
+        intro: '今日进展',
+        focus: [{ text: '项目：整理资料', sourceIds: ['task:done'] }],
+      },
+    });
+    await component.generate();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = document.querySelector<HTMLElement>('.report-panel')!;
+    expect(panel.querySelector('li strong')?.textContent).toBe('项目：');
+    expect(panel.textContent).not.toContain('提交周报');
+    panel.querySelector<HTMLButtonElement>('.report-meta button')!.click();
+    fixture.detectChanges();
+    expect(panel.querySelector('aside')?.textContent).toContain('提交周报');
+    const buttons = panel.querySelectorAll<HTMLButtonElement>('footer button');
+    buttons[0].click();
+    fixture.detectChanges();
+    const field = panel.querySelectorAll('textarea')[1];
+    field.value = '调整后的正文';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    buttons[1].click();
+    await fixture.whenStable();
+    expect(copied).toHaveBeenCalledWith(component.report()!.text);
+    expect(component.report()!.text).toContain('调整后的正文');
+    expect(component.report()!.text).not.toContain('提交周报');
+    expect(saved.get(component.review()!.key)?.draft.focus?.[0].text).toBe(
+      '调整后的正文',
+    );
+    expect(generated).toHaveBeenCalledTimes(1);
   });
   it('copies the report in the selected template format', async () => {
     const { component } = await setup();

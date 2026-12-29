@@ -8,14 +8,18 @@ import {
   OnDestroy,
   output,
   signal,
+  TemplateRef,
   untracked,
+  viewChild,
 } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { MatButton } from '@angular/material/button';
+import { MatButton, MatIconButton } from '@angular/material/button';
+import { MatIcon } from '@angular/material/icon';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatSelect, MatOption, MatSelectChange } from '@angular/material/select';
-import { MatDialog } from '@angular/material/dialog';
+import { MatDialog, MatDialogClose, MatDialogRef } from '@angular/material/dialog';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { firstValueFrom } from 'rxjs';
@@ -51,11 +55,14 @@ import {
 } from './work-review.util';
 import {
   BUILTIN_REPORT_TEMPLATES,
+  compactMinutes,
   defaultReportTemplateId,
   isObservationTemplate,
   groupReportLines,
   renderReport,
   ReportContext,
+  reportHeader,
+  reportKindLabel,
   ReportLine,
   reportLines,
   ReportSectionSource,
@@ -84,6 +91,11 @@ const MANAGE_TEMPLATES = '__manage';
   selector: 'dm-work-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    DatePipe,
+    NgTemplateOutlet,
+    MatDialogClose,
+    MatIcon,
+    MatIconButton,
     FormsModule,
     MatButton,
     MatFormField,
@@ -101,6 +113,13 @@ const MANAGE_TEMPLATES = '__manage';
 export class WorkReviewComponent implements OnDestroy {
   readonly T = T;
   readonly R = T.DM.REPORT;
+  readonly W = T.DM.WORK_REVIEW;
+  private readonly _panel = viewChild.required<TemplateRef<unknown>>('reportPanel');
+  private _panelRef?: MatDialogRef<unknown>;
+  readonly panelEditing = signal(false);
+  readonly showSources = signal(false);
+  readonly compactMinutes = compactMinutes;
+  readonly kindLabel = computed(() => reportKindLabel(this.kind()));
   readonly MANAGE_TEMPLATES = MANAGE_TEMPLATES;
   readonly day = input.required<string>();
   readonly range = input<ReviewRange>('day');
@@ -190,28 +209,47 @@ export class WorkReviewComponent implements OnDestroy {
       }
     );
   });
-  /** Sections shown on the page, in template order; suggestions keep their own card. */
-  readonly sectionView = computed(() => {
+  private readonly _sections = computed(() => {
     const context = this.context();
     if (!context) return [];
-    return this.template()
-      .sections.filter((section) => section.source !== 'suggestions')
-      .map((section) => {
-        const lines = this._lines(section.source, context);
-        return {
-          section,
-          lines,
-          groups: section.groupByProject ? groupReportLines(lines) : null,
-          editKey:
-            section.source === 'completed' ||
-            section.source === 'progress' ||
-            section.source === 'pending' ||
-            section.source === 'focus' ||
-            section.source === 'outcomes'
-              ? section.source
-              : null,
-        };
-      });
+    return this.template().sections.map((section) => {
+      const lines = this._lines(section.source, context);
+      return {
+        section,
+        lines,
+        groups: section.groupByProject ? groupReportLines(lines) : null,
+        editKey:
+          section.source === 'completed' ||
+          section.source === 'progress' ||
+          section.source === 'pending' ||
+          section.source === 'focus' ||
+          section.source === 'outcomes'
+            ? section.source
+            : null,
+      };
+    });
+  });
+  /** The review page has a separate card for accepting suggested tasks. */
+  readonly sectionView = computed(() =>
+    this._sections().filter((view) => view.section.source !== 'suggestions'),
+  );
+  readonly reportSections = computed(() =>
+    this._sections().filter((view) => view.lines.length),
+  );
+  readonly report = computed(() => {
+    const context = this.context();
+    if (!context) return null;
+    const translate = (key: string): string => this._translate.instant(key) as string;
+    const text = renderReport(this.template(), context, translate);
+    return {
+      header: reportHeader(this.template(), context, translate),
+      text,
+      count: Array.from(text.replace(/\s/g, '')).length,
+      range:
+        context.start === context.end
+          ? context.start
+          : `${context.start} – ${context.end}`,
+    };
   });
   readonly suggestions = computed(() => {
     const review = this.review();
@@ -361,6 +399,7 @@ export class WorkReviewComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this._panelRef?.close();
     ++this._generation;
     this.cancel();
   }
@@ -373,6 +412,7 @@ export class WorkReviewComponent implements OnDestroy {
   }
 
   async load(start = this.period().start, end = this.period().end): Promise<void> {
+    this._panelRef?.close();
     const generation = ++this._generation;
     this.cancel();
     this.loading.set(true);
@@ -462,7 +502,7 @@ export class WorkReviewComponent implements OnDestroy {
           key,
           start,
           end,
-          // Before AI 整理: work segments as they are, and completed tasks as progress.
+          // Before generation, use work segments and completed tasks as progress.
           draft: this.observe()
             ? {
                 ...localReviewDraft(sources),
@@ -541,6 +581,7 @@ export class WorkReviewComponent implements OnDestroy {
           acceptedSuggestions: undefined,
         });
         await this.persist(false);
+        if (generation === this._generation && this._requestId === id) this.preview();
       } else
         this.status.set(
           result.status === 'disabled'
@@ -769,18 +810,47 @@ export class WorkReviewComponent implements OnDestroy {
     );
   }
 
+  preview(): void {
+    if (!this.review() || this._panelRef) return;
+    this.panelEditing.set(false);
+    this.showSources.set(false);
+    this._panelRef = this._dialog.open(this._panel(), {
+      position: { top: '0', right: '0' },
+      width: 'clamp(760px, 67vw, 1000px)',
+      maxWidth: '100vw',
+      height: '100dvh',
+      maxHeight: '100dvh',
+      panelClass: 'work-report-dialog',
+      backdropClass: 'work-report-backdrop',
+      autoFocus: 'dialog',
+      ariaLabelledBy: 'work-report-title',
+    });
+    this._panelRef.afterClosed().subscribe(() => (this._panelRef = undefined));
+  }
+
+  reportLead(text: string): string {
+    return text.match(/^[^：:\n]{1,36}(?:：|: )/)?.[0] || '';
+  }
+
   async copy(): Promise<void> {
-    const context = this.context();
-    if (!context) return;
-    const text = renderReport(
-      this.template(),
-      context,
-      (key) => this._translate.instant(key) as string,
-    );
+    const text = this.report()?.text;
+    if (!text) return;
     this.status.set(
       this._clipboard.copy(text) ? T.DM.WORK_REVIEW.COPIED : T.DM.WORK_REVIEW.COPY_ERROR,
     );
   }
+  async exportReport(): Promise<void> {
+    const text = this.report()?.text;
+    const review = this.review();
+    if (!text || !review) return;
+    const extension = this.template().format === 'markdown' ? 'md' : 'txt';
+    try {
+      await download(`DailyMirror-${this.kind()}-${review.start}.${extension}`, text);
+    } catch {
+      this.status.set(this.W.SAVE_ERROR);
+    }
+  }
+
   async export(): Promise<void> {
     try {
       await download(
